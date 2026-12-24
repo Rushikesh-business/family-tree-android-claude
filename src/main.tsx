@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
+import Trees from './Trees.tsx';
 import './index.css';
 import { isNative } from './native';
 
@@ -12,6 +12,6 @@ if (!isNative && 'serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Trees />
   </StrictMode>
 );

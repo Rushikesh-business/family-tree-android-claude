@@ -1,12 +1,6 @@
-import React, {
-  useState,
-  useEffect,
-  useMemo,
-  useRef,
-  useCallback,
-} from "react";
-import { jsPDF } from "jspdf";
-import { isNative, saveFileToDocuments, shareFile } from "./native";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { jsPDF } from 'jspdf';
+import { isNative, saveToDocuments, shareFile } from './native';
 import {
   UserPlus,
   Users,
@@ -26,7 +20,6 @@ import {
   AlertCircle,
   Check,
   RotateCcw,
-  TreeDeciduous,
   Unlink,
   Share2,
   Download,
@@ -34,7 +27,8 @@ import {
   Upload,
   Camera,
   FileText,
-} from "lucide-react";
+  TreeDeciduous,
+} from 'lucide-react';
 
 // ============================================================================
 // DATA MODEL & TYPES (Future-ready for profile photo support)
@@ -51,7 +45,7 @@ export interface Person {
   createdAt: number;
 }
 
-export type RelationshipType = "parent" | "spouse";
+export type RelationshipType = 'parent' | 'spouse';
 
 export interface Relationship {
   id: string;
@@ -65,7 +59,7 @@ export interface Relationship {
   createdAt: number;
 }
 
-interface FamilyTreeState {
+export interface FamilyTreeState {
   people: Person[];
   relationships: Relationship[];
 }
@@ -74,12 +68,11 @@ interface FamilyTreeState {
 // PERSISTENCE LAYER (Safe localStorage wrapper)
 // ============================================================================
 
-const STORAGE_KEY = "kinfolk_family_tree_v1";
 
 function encodeTreeToHash(state: FamilyTreeState): string {
   const json = JSON.stringify(state);
   const bytes = new TextEncoder().encode(json);
-  let binary = "";
+  let binary = '';
   bytes.forEach((b) => {
     binary += String.fromCharCode(b);
   });
@@ -88,8 +81,8 @@ function encodeTreeToHash(state: FamilyTreeState): string {
 
 function decodeTreeFromHash(hash: string): FamilyTreeState | null {
   try {
-    if (!hash.startsWith("#tree=")) return null;
-    const b64 = hash.slice("#tree=".length);
+    if (!hash.startsWith('#tree=')) return null;
+    const b64 = hash.slice('#tree='.length);
     const binary = atob(b64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
@@ -110,40 +103,12 @@ function decodeTreeFromHash(hash: string): FamilyTreeState | null {
   return null;
 }
 
-function loadTreeState(): FamilyTreeState {
+export function sharedTreeFromHash(): FamilyTreeState | null {
   try {
-    const fromHash = decodeTreeFromHash(window.location.hash);
-    if (fromHash && fromHash.people.length > 0) {
-      return fromHash;
-    }
+    const t = decodeTreeFromHash(window.location.hash);
+    return t && t.people.length > 0 ? t : null;
   } catch {
-    // Ignore hash parse errors
-  }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { people: [], relationships: [] };
-    const parsed = JSON.parse(raw);
-    if (
-      parsed &&
-      Array.isArray(parsed.people) &&
-      Array.isArray(parsed.relationships)
-    ) {
-      return {
-        people: parsed.people,
-        relationships: parsed.relationships,
-      };
-    }
-  } catch {
-    // Ignore storage read errors in restricted environments
-  }
-  return { people: [], relationships: [] };
-}
-
-function saveTreeState(state: FamilyTreeState): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage write errors in restricted environments
+    return null;
   }
 }
 
@@ -154,26 +119,26 @@ function generateId(prefix: string): string {
 function resizeImageToDataUrl(file: File, maxSize = 256): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Failed to read image"));
+    reader.onerror = () => reject(new Error('Failed to read image'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error("Invalid image"));
+      img.onerror = () => reject(new Error('Invalid image'));
       img.onload = () => {
         const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
+        const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        const ctx = canvas.getContext("2d");
+        const ctx = canvas.getContext('2d');
         if (!ctx) {
-          reject(new Error("Canvas unavailable"));
+          reject(new Error('Canvas unavailable'));
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", 0.85));
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
       };
-      img.src = String(reader.result || "");
+      img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
   });
@@ -194,23 +159,20 @@ function loadImageElement(src: string): Promise<HTMLImageElement | null> {
 
 function getParents(personId: string, relationships: Relationship[]): string[] {
   return relationships
-    .filter((r) => r.type === "parent" && r.toId === personId)
+    .filter((r) => r.type === 'parent' && r.toId === personId)
     .map((r) => r.fromId);
 }
 
-function getChildren(
-  personId: string,
-  relationships: Relationship[],
-): string[] {
+function getChildren(personId: string, relationships: Relationship[]): string[] {
   return relationships
-    .filter((r) => r.type === "parent" && r.fromId === personId)
+    .filter((r) => r.type === 'parent' && r.fromId === personId)
     .map((r) => r.toId);
 }
 
 function getSpouses(personId: string, relationships: Relationship[]): string[] {
   const spouses: string[] = [];
   for (const r of relationships) {
-    if (r.type === "spouse") {
+    if (r.type === 'spouse') {
       if (r.fromId === personId) spouses.push(r.toId);
       else if (r.toId === personId) spouses.push(r.fromId);
     }
@@ -221,7 +183,7 @@ function getSpouses(personId: string, relationships: Relationship[]): string[] {
 function isAncestor(
   potentialAncestorId: string,
   descendantId: string,
-  relationships: Relationship[],
+  relationships: Relationship[]
 ): boolean {
   const visited = new Set<string>();
   const queue = [descendantId];
@@ -242,39 +204,39 @@ function validateNewRelationship(
   type: RelationshipType,
   fromId: string,
   toId: string,
-  relationships: Relationship[],
+  relationships: Relationship[]
 ): string | null {
   if (fromId === toId) {
-    return type === "spouse"
-      ? "A person cannot be their own spouse."
-      : "A person cannot be their own parent.";
+    return type === 'spouse'
+      ? 'A person cannot be their own spouse.'
+      : 'A person cannot be their own parent.';
   }
 
-  if (type === "spouse") {
+  if (type === 'spouse') {
     const duplicate = relationships.some(
       (r) =>
-        r.type === "spouse" &&
+        r.type === 'spouse' &&
         ((r.fromId === fromId && r.toId === toId) ||
-          (r.fromId === toId && r.toId === fromId)),
+          (r.fromId === toId && r.toId === fromId))
     );
     if (duplicate) {
-      return "These two people are already connected as spouses.";
+      return 'These two people are already connected as spouses.';
     }
     return null;
   }
 
   // type === 'parent': fromId is parent, toId is child
   const duplicate = relationships.some(
-    (r) => r.type === "parent" && r.fromId === fromId && r.toId === toId,
+    (r) => r.type === 'parent' && r.fromId === fromId && r.toId === toId
   );
   if (duplicate) {
-    return "This parent-child relationship already exists.";
+    return 'This parent-child relationship already exists.';
   }
 
   // Prevent circular parent-child relationship:
   // If toId is already an ancestor of fromId, adding fromId -> toId creates a cycle.
   if (isAncestor(toId, fromId, relationships)) {
-    return "This connection would create a circular parent-child relationship.";
+    return 'This connection would create a circular parent-child relationship.';
   }
 
   return null;
@@ -282,7 +244,7 @@ function validateNewRelationship(
 
 function getAllDescendants(
   rootId: string,
-  relationships: Relationship[],
+  relationships: Relationship[]
 ): Set<string> {
   const result = new Set<string>();
   const queue = [...getChildren(rootId, relationships)];
@@ -349,7 +311,7 @@ interface TreeLayout {
 function computeTreeLayout(
   people: Person[],
   relationships: Relationship[],
-  collapsedIds: Set<string>,
+  collapsedIds: Set<string>
 ): TreeLayout {
   if (people.length === 0) {
     return {
@@ -373,7 +335,7 @@ function computeTreeLayout(
       // Hide descendant unless it also has an uncollapsed visible parent path
       const parents = getParents(d, relationships);
       const hasOtherVisibleParent = parents.some(
-        (p) => p !== cid && !collapsedIds.has(p) && !hiddenByCollapse.has(p),
+        (p) => p !== cid && !collapsedIds.has(p) && !hiddenByCollapse.has(p)
       );
       if (!hasOtherVisibleParent) {
         hiddenByCollapse.add(d);
@@ -389,9 +351,7 @@ function computeTreeLayout(
       const parents = getParents(p.id, relationships);
       if (
         parents.length > 0 &&
-        parents.every(
-          (pid) => collapsedIds.has(pid) || hiddenByCollapse.has(pid),
-        )
+        parents.every((pid) => collapsedIds.has(pid) || hiddenByCollapse.has(pid))
       ) {
         hiddenByCollapse.add(p.id);
         changed = true;
@@ -402,14 +362,14 @@ function computeTreeLayout(
   const visiblePeople = people.filter((p) => !hiddenByCollapse.has(p.id));
   const visibleSet = new Set(visiblePeople.map((p) => p.id));
   const visibleRels = relationships.filter(
-    (r) => visibleSet.has(r.fromId) && visibleSet.has(r.toId),
+    (r) => visibleSet.has(r.fromId) && visibleSet.has(r.toId)
   );
 
   // 2. Compute connected components & generation levels
   const adj = new Map<string, Array<{ id: string; delta: number }>>();
   visiblePeople.forEach((p) => adj.set(p.id, []));
   for (const r of visibleRels) {
-    if (r.type === "parent") {
+    if (r.type === 'parent') {
       adj.get(r.fromId)?.push({ id: r.toId, delta: 1 });
       adj.get(r.toId)?.push({ id: r.fromId, delta: -1 });
     } else {
@@ -476,26 +436,21 @@ function computeTreeLayout(
       const ga = generations.get(a)!;
       const gb = generations.get(b)!;
       if (ga !== gb) return ga - gb;
-      return (
-        (personMap.get(a)?.createdAt || 0) - (personMap.get(b)?.createdAt || 0)
-      );
+      return (personMap.get(a)?.createdAt || 0) - (personMap.get(b)?.createdAt || 0);
     });
 
     for (const pid of sortedComp) {
       if (personToUnit.has(pid)) continue;
       const gen = generations.get(pid)!;
       const spouses = getSpouses(pid, visibleRels).filter(
-        (sid) =>
-          compSet.has(sid) &&
-          generations.get(sid) === gen &&
-          !personToUnit.has(sid),
+        (sid) => compSet.has(sid) && generations.get(sid) === gen && !personToUnit.has(sid)
       );
       const members = [pid, ...spouses];
       const unitWidth =
         members.length * CARD_WIDTH + (members.length - 1) * SPOUSE_GAP;
 
       const unit: FamilyUnit = {
-        id: `unit_${members.join("_")}`,
+        id: `unit_${members.join('_')}`,
         memberIds: members,
         gen,
         childUnits: [],
@@ -591,7 +546,7 @@ function computeTreeLayout(
       byGen.get(g)!.push(id);
     }
     for (const [, ids] of byGen) {
-      ids.sort((a, b) => positions.get(a)!.x - positions.get(b)!.x);
+      ids.sort((a, b) => (positions.get(a)!.x) - (positions.get(b)!.x));
       for (let i = 1; i < ids.length; i++) {
         const prevPos = positions.get(ids[i - 1])!;
         const currPos = positions.get(ids[i])!;
@@ -635,8 +590,8 @@ function computeTreeLayout(
   const spouseEdges: SpouseEdge[] = [];
   const seenSpousePairs = new Set<string>();
   for (const r of visibleRels) {
-    if (r.type !== "spouse") continue;
-    const key = [r.fromId, r.toId].sort().join("::");
+    if (r.type !== 'spouse') continue;
+    const key = [r.fromId, r.toId].sort().join('::');
     if (seenSpousePairs.has(key)) continue;
     seenSpousePairs.add(key);
 
@@ -682,10 +637,10 @@ function computeTreeLayout(
           !handledParents.has(otherId) &&
           visibleRels.some(
             (r) =>
-              r.type === "spouse" &&
+              r.type === 'spouse' &&
               ((r.fromId === pid && r.toId === otherId) ||
-                (r.fromId === otherId && r.toId === pid)),
-          ),
+                (r.fromId === otherId && r.toId === pid))
+          )
       );
 
       if (coParentSpouse) {
@@ -754,44 +709,44 @@ function computeTreeLayout(
 
 const GEN_STYLES = [
   {
-    cardBg: "bg-amber-50/90",
-    border: "border-amber-200/90",
-    selectedBorder: "border-amber-500 ring-2 ring-amber-400/40",
-    avatarBg: "bg-amber-100 text-amber-800",
-    badge: "bg-amber-100/80 text-amber-800",
-    accentBar: "bg-amber-400",
+    cardBg: 'bg-amber-50/90',
+    border: 'border-amber-200/90',
+    selectedBorder: 'border-amber-500 ring-2 ring-amber-400/40',
+    avatarBg: 'bg-amber-100 text-amber-800',
+    badge: 'bg-amber-100/80 text-amber-800',
+    accentBar: 'bg-amber-400',
   },
   {
-    cardBg: "bg-emerald-50/85",
-    border: "border-emerald-200/90",
-    selectedBorder: "border-emerald-500 ring-2 ring-emerald-400/40",
-    avatarBg: "bg-emerald-100 text-emerald-800",
-    badge: "bg-emerald-100/80 text-emerald-800",
-    accentBar: "bg-emerald-400",
+    cardBg: 'bg-emerald-50/85',
+    border: 'border-emerald-200/90',
+    selectedBorder: 'border-emerald-500 ring-2 ring-emerald-400/40',
+    avatarBg: 'bg-emerald-100 text-emerald-800',
+    badge: 'bg-emerald-100/80 text-emerald-800',
+    accentBar: 'bg-emerald-400',
   },
   {
-    cardBg: "bg-sky-50/85",
-    border: "border-sky-200/90",
-    selectedBorder: "border-sky-500 ring-2 ring-sky-400/40",
-    avatarBg: "bg-sky-100 text-sky-800",
-    badge: "bg-sky-100/80 text-sky-800",
-    accentBar: "bg-sky-400",
+    cardBg: 'bg-sky-50/85',
+    border: 'border-sky-200/90',
+    selectedBorder: 'border-sky-500 ring-2 ring-sky-400/40',
+    avatarBg: 'bg-sky-100 text-sky-800',
+    badge: 'bg-sky-100/80 text-sky-800',
+    accentBar: 'bg-sky-400',
   },
   {
-    cardBg: "bg-violet-50/85",
-    border: "border-violet-200/90",
-    selectedBorder: "border-violet-500 ring-2 ring-violet-400/40",
-    avatarBg: "bg-violet-100 text-violet-800",
-    badge: "bg-violet-100/80 text-violet-800",
-    accentBar: "bg-violet-400",
+    cardBg: 'bg-violet-50/85',
+    border: 'border-violet-200/90',
+    selectedBorder: 'border-violet-500 ring-2 ring-violet-400/40',
+    avatarBg: 'bg-violet-100 text-violet-800',
+    badge: 'bg-violet-100/80 text-violet-800',
+    accentBar: 'bg-violet-400',
   },
   {
-    cardBg: "bg-rose-50/85",
-    border: "border-rose-200/90",
-    selectedBorder: "border-rose-500 ring-2 ring-rose-400/40",
-    avatarBg: "bg-rose-100 text-rose-800",
-    badge: "bg-rose-100/80 text-rose-800",
-    accentBar: "bg-rose-400",
+    cardBg: 'bg-rose-50/85',
+    border: 'border-rose-200/90',
+    selectedBorder: 'border-rose-500 ring-2 ring-rose-400/40',
+    avatarBg: 'bg-rose-100 text-rose-800',
+    badge: 'bg-rose-100/80 text-rose-800',
+    accentBar: 'bg-rose-400',
   },
 ];
 
@@ -801,7 +756,7 @@ function getGenStyle(gen: number) {
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
-  if (parts.length === 0 || !parts[0]) return "?";
+  if (parts.length === 0 || !parts[0]) return '?';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
@@ -813,19 +768,19 @@ function getInitials(name: string): string {
 function PersonAvatar({
   person,
   generation,
-  size = "md",
+  size = 'md',
 }: {
   person: Person;
   generation: number;
-  size?: "sm" | "md" | "lg";
+  size?: 'sm' | 'md' | 'lg';
 }) {
   const style = getGenStyle(generation);
   const sizeClass =
-    size === "sm"
-      ? "w-8 h-8 text-xs"
-      : size === "lg"
-        ? "w-12 h-12 text-base"
-        : "w-10 h-10 text-sm";
+    size === 'sm'
+      ? 'w-8 h-8 text-xs'
+      : size === 'lg'
+        ? 'w-12 h-12 text-base'
+        : 'w-10 h-10 text-sm';
 
   if (person.photoUrl) {
     return (
@@ -852,37 +807,38 @@ function PersonAvatar({
 // ============================================================================
 
 type ModalState =
-  | { type: "none" }
+  | { type: 'none' }
   | {
-      type: "add_person";
-      mode: "independent" | "parent" | "child" | "spouse";
+      type: 'add_person';
+      mode: 'independent' | 'parent' | 'child' | 'spouse';
       targetPersonId?: string;
     }
-  | { type: "connect_existing"; targetPersonId: string }
-  | { type: "rename"; targetPersonId: string }
-  | { type: "edit_photo"; targetPersonId: string }
-  | { type: "delete_confirm"; targetPersonId: string }
-  | { type: "reset_confirm" };
+  | { type: 'connect_existing'; targetPersonId: string }
+  | { type: 'rename'; targetPersonId: string }
+  | { type: 'edit_photo'; targetPersonId: string }
+  | { type: 'delete_confirm'; targetPersonId: string }
+  | { type: 'reset_confirm' };
 
-export default function App() {
+interface AppProps {
+  initialState: FamilyTreeState;
+  treeName: string;
+  onSave: (state: FamilyTreeState) => void;
+  onImport: (state: FamilyTreeState) => void;
+  onOpenTrees: () => void;
+}
+
+export default function App({ initialState, treeName, onSave, onImport, onOpenTrees }: AppProps) {
   // Core persistent state
-  const [treeState, setTreeState] = useState<FamilyTreeState>(() =>
-    loadTreeState(),
-  );
+  const [treeState, setTreeState] = useState<FamilyTreeState>(initialState);
 
   // UI & Viewport state
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [modal, setModal] = useState<ModalState>({ type: "none" });
-  const [toast, setToast] = useState<{
-    message: string;
-    kind: "info" | "error";
-  } | null>(null);
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [modal, setModal] = useState<ModalState>({ type: 'none' });
+  const [toast, setToast] = useState<{ message: string; kind: 'info' | 'error' } | null>(null);
 
   // Search & Export/Share menu state
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const [printImageUrl, setPrintImageUrl] = useState<string | null>(null);
@@ -892,15 +848,8 @@ export default function App() {
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [isPanning, setIsPanning] = useState(false);
-  const panStartRef = useRef<{
-    x: number;
-    y: number;
-    panX: number;
-    panY: number;
-  } | null>(null);
-  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(
-    new Map(),
-  );
+  const panStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{
     dist: number;
     zoom: number;
@@ -913,20 +862,20 @@ export default function App() {
   const didInitialFitRef = useRef(false);
 
   // Form states for modals & onboarding
-  const [nameInput, setNameInput] = useState("");
+  const [nameInput, setNameInput] = useState('');
   const [photoInput, setPhotoInput] = useState<string | null>(null);
-  const [onboardingName, setOnboardingName] = useState("");
+  const [onboardingName, setOnboardingName] = useState('');
   const [onboardingPhoto, setOnboardingPhoto] = useState<string | null>(null);
   const [alsoConnectSpouse, setAlsoConnectSpouse] = useState(true);
-  const [connectOtherId, setConnectOtherId] = useState("");
+  const [connectOtherId, setConnectOtherId] = useState('');
   const [connectDirection, setConnectDirection] = useState<
-    "other_is_parent" | "other_is_child" | "spouse"
-  >("other_is_parent");
+    'other_is_parent' | 'other_is_child' | 'spouse'
+  >('other_is_parent');
   const [formError, setFormError] = useState<string | null>(null);
 
   // Persist on every state change
   useEffect(() => {
-    saveTreeState(treeState);
+    onSave(treeState);
   }, [treeState]);
 
   // Auto-hide toast
@@ -936,22 +885,14 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const showToast = useCallback(
-    (message: string, kind: "info" | "error" = "info") => {
-      setToast({ message, kind });
-    },
-    [],
-  );
+  const showToast = useCallback((message: string, kind: 'info' | 'error' = 'info') => {
+    setToast({ message, kind });
+  }, []);
 
   // Compute layout
   const layout = useMemo(
-    () =>
-      computeTreeLayout(
-        treeState.people,
-        treeState.relationships,
-        collapsedIds,
-      ),
-    [treeState.people, treeState.relationships, collapsedIds],
+    () => computeTreeLayout(treeState.people, treeState.relationships, collapsedIds),
+    [treeState.people, treeState.relationships, collapsedIds]
   );
 
   const personMap = useMemo(() => {
@@ -960,9 +901,7 @@ export default function App() {
     return m;
   }, [treeState.people]);
 
-  const selectedPerson = selectedPersonId
-    ? personMap.get(selectedPersonId) || null
-    : null;
+  const selectedPerson = selectedPersonId ? personMap.get(selectedPersonId) || null : null;
 
   // Fit entire tree to screen
   const fitToScreen = useCallback(() => {
@@ -976,10 +915,7 @@ export default function App() {
     const rect = container.getBoundingClientRect();
     const padding = 80;
     const treeW = Math.max(CARD_WIDTH, layout.bounds.maxX - layout.bounds.minX);
-    const treeH = Math.max(
-      CARD_HEIGHT,
-      layout.bounds.maxY - layout.bounds.minY,
-    );
+    const treeH = Math.max(CARD_HEIGHT, layout.bounds.maxY - layout.bounds.minY);
 
     const scaleX = (rect.width - padding * 2) / treeW;
     const scaleY = (rect.height - padding * 2) / treeH;
@@ -1011,7 +947,7 @@ export default function App() {
         y: rect.height / 2 - cy * targetZoom,
       });
     },
-    [layout.nodes, zoom],
+    [layout.nodes, zoom]
   );
 
   // Zoom centered on the viewport
@@ -1033,234 +969,184 @@ export default function App() {
         y: cy - (cy - p.y) * ratio,
       }));
     },
-    [zoom],
+    [zoom]
   );
 
   // Keyboard shortcuts for zoom (+ / - / 0)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.key === "+" || e.key === "=") {
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         zoomBy(1.15);
-      } else if (e.key === "-") {
+      } else if (e.key === '-') {
         e.preventDefault();
         zoomBy(1 / 1.15);
-      } else if (e.key === "0") {
+      } else if (e.key === '0') {
         e.preventDefault();
         fitToScreen();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [zoomBy, fitToScreen]);
 
   // Render full tree to an offscreen 2x Canvas (used for both PNG and PDF export)
-  const renderTreeToCanvas =
-    useCallback(async (): Promise<HTMLCanvasElement | null> => {
-      if (layout.nodes.length === 0) return null;
+  const renderTreeToCanvas = useCallback(async (): Promise<HTMLCanvasElement | null> => {
+    if (layout.nodes.length === 0) return null;
 
-      const pad = 64;
-      const width = Math.max(
-        480,
-        layout.bounds.maxX - layout.bounds.minX + pad * 2,
-      );
-      const height = Math.max(
-        320,
-        layout.bounds.maxY - layout.bounds.minY + pad * 2,
-      );
-      const dpr = 2;
+    const pad = 64;
+    const width = Math.max(480, layout.bounds.maxX - layout.bounds.minX + pad * 2);
+    const height = Math.max(320, layout.bounds.maxY - layout.bounds.minY + pad * 2);
+    const dpr = 2;
 
-      const canvas = document.createElement("canvas");
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
 
-      // Preload any profile photos
-      const photoMap = new Map<string, HTMLImageElement>();
-      await Promise.all(
-        layout.nodes.map(async (node) => {
-          if (node.person.photoUrl) {
-            const img = await loadImageElement(node.person.photoUrl);
-            if (img) photoMap.set(node.person.id, img);
-          }
-        }),
-      );
+    // Preload any profile photos
+    const photoMap = new Map<string, HTMLImageElement>();
+    await Promise.all(
+      layout.nodes.map(async (node) => {
+        if (node.person.photoUrl) {
+          const img = await loadImageElement(node.person.photoUrl);
+          if (img) photoMap.set(node.person.id, img);
+        }
+      })
+    );
 
-      ctx.scale(dpr, dpr);
-      ctx.fillStyle = "#FAF7F2";
-      ctx.fillRect(0, 0, width, height);
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = '#FAF7F2';
+    ctx.fillRect(0, 0, width, height);
 
-      const ox = -layout.bounds.minX + pad;
-      const oy = -layout.bounds.minY + pad;
+    const ox = -layout.bounds.minX + pad;
+    const oy = -layout.bounds.minY + pad;
 
-      // Parent-child lines
-      ctx.strokeStyle = "#94A3B8";
+    // Parent-child lines
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const edge of layout.parentChildEdges) {
+      const midY = (edge.parentY + edge.childY) / 2;
+      ctx.beginPath();
+      ctx.moveTo(edge.parentX + ox, edge.parentY + oy);
+      ctx.lineTo(edge.parentX + ox, midY + oy);
+      ctx.lineTo(edge.childX + ox, midY + oy);
+      ctx.lineTo(edge.childX + ox, edge.childY + oy);
+      ctx.stroke();
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.beginPath();
+      ctx.arc(edge.childX + ox, edge.childY + oy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Spouse lines
+    for (const edge of layout.spouseEdges) {
+      ctx.save();
+      ctx.strokeStyle = '#FB7185';
       ctx.lineWidth = 2;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      for (const edge of layout.parentChildEdges) {
-        const midY = (edge.parentY + edge.childY) / 2;
-        ctx.beginPath();
-        ctx.moveTo(edge.parentX + ox, edge.parentY + oy);
-        ctx.lineTo(edge.parentX + ox, midY + oy);
-        ctx.lineTo(edge.childX + ox, midY + oy);
-        ctx.lineTo(edge.childX + ox, edge.childY + oy);
-        ctx.stroke();
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(edge.x1 + ox, edge.y1 + oy);
+      ctx.lineTo(edge.x2 + ox, edge.y2 + oy);
+      ctx.stroke();
+      ctx.restore();
+    }
 
-        ctx.fillStyle = "#94A3B8";
-        ctx.beginPath();
-        ctx.arc(edge.childX + ox, edge.childY + oy, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    const genColors = [
+      { bg: '#FFFBEB', border: '#FDE68A', accent: '#FBBF24', avatar: '#FEF3C7', text: '#92400E' },
+      { bg: '#ECFDF5', border: '#A7F3D0', accent: '#34D399', avatar: '#D1FAE5', text: '#065F46' },
+      { bg: '#EFF6FF', border: '#BFDBFE', accent: '#60A5FA', avatar: '#DBEAFE', text: '#1E40AF' },
+      { bg: '#F5F3FF', border: '#DDD6FE', accent: '#A78BFA', avatar: '#EDE9FE', text: '#5B21B6' },
+      { bg: '#FFF1F2', border: '#FECDD3', accent: '#FB7185', avatar: '#FFE4E6', text: '#9F1239' },
+    ];
 
-      // Spouse lines
-      for (const edge of layout.spouseEdges) {
+    const drawRoundRect = (x: number, y: number, w: number, h: number, r: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    };
+
+    for (const node of layout.nodes) {
+      const palette = genColors[Math.abs(node.generation) % genColors.length];
+      const nx = node.x + ox;
+      const ny = node.y + oy;
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(28, 25, 23, 0.08)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      drawRoundRect(nx, ny, CARD_WIDTH, CARD_HEIGHT, 16);
+      ctx.fillStyle = palette.bg;
+      ctx.fill();
+      ctx.restore();
+
+      drawRoundRect(nx, ny, CARD_WIDTH, CARD_HEIGHT, 16);
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Avatar circle (photo or initials)
+      const ax = nx + 34;
+      const ay = ny + CARD_HEIGHT / 2;
+      const loadedImg = photoMap.get(node.person.id);
+      if (loadedImg) {
         ctx.save();
-        ctx.strokeStyle = "#FB7185";
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 3]);
         ctx.beginPath();
-        ctx.moveTo(edge.x1 + ox, edge.y1 + oy);
-        ctx.lineTo(edge.x2 + ox, edge.y2 + oy);
-        ctx.stroke();
+        ctx.arc(ax, ay, 20, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(loadedImg, ax - 20, ay - 20, 40, 40);
         ctx.restore();
-      }
-
-      const genColors = [
-        {
-          bg: "#FFFBEB",
-          border: "#FDE68A",
-          accent: "#FBBF24",
-          avatar: "#FEF3C7",
-          text: "#92400E",
-        },
-        {
-          bg: "#ECFDF5",
-          border: "#A7F3D0",
-          accent: "#34D399",
-          avatar: "#D1FAE5",
-          text: "#065F46",
-        },
-        {
-          bg: "#EFF6FF",
-          border: "#BFDBFE",
-          accent: "#60A5FA",
-          avatar: "#DBEAFE",
-          text: "#1E40AF",
-        },
-        {
-          bg: "#F5F3FF",
-          border: "#DDD6FE",
-          accent: "#A78BFA",
-          avatar: "#EDE9FE",
-          text: "#5B21B6",
-        },
-        {
-          bg: "#FFF1F2",
-          border: "#FECDD3",
-          accent: "#FB7185",
-          avatar: "#FFE4E6",
-          text: "#9F1239",
-        },
-      ];
-
-      const drawRoundRect = (
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        r: number,
-      ) => {
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.lineTo(x + w - r, y);
-        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-        ctx.lineTo(x + w, y + h - r);
-        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-        ctx.lineTo(x + r, y + h);
-        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-        ctx.lineTo(x, y + r);
-        ctx.quadraticCurveTo(x, y, x + r, y);
-        ctx.closePath();
-      };
-
-      for (const node of layout.nodes) {
-        const palette = genColors[Math.abs(node.generation) % genColors.length];
-        const nx = node.x + ox;
-        const ny = node.y + oy;
-
-        ctx.save();
-        ctx.shadowColor = "rgba(28, 25, 23, 0.08)";
-        ctx.shadowBlur = 10;
-        ctx.shadowOffsetY = 3;
-        drawRoundRect(nx, ny, CARD_WIDTH, CARD_HEIGHT, 16);
-        ctx.fillStyle = palette.bg;
-        ctx.fill();
-        ctx.restore();
-
-        drawRoundRect(nx, ny, CARD_WIDTH, CARD_HEIGHT, 16);
-        ctx.strokeStyle = palette.border;
+        ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 20, 0, Math.PI * 2);
         ctx.stroke();
-
-        // Avatar circle (photo or initials)
-        const ax = nx + 34;
-        const ay = ny + CARD_HEIGHT / 2;
-        const loadedImg = photoMap.get(node.person.id);
-        if (loadedImg) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(ax, ay, 20, 0, Math.PI * 2);
-          ctx.clip();
-          ctx.drawImage(loadedImg, ax - 20, ay - 20, 40, 40);
-          ctx.restore();
-          ctx.strokeStyle = "#FFFFFF";
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(ax, ay, 20, 0, Math.PI * 2);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = palette.avatar;
-          ctx.beginPath();
-          ctx.arc(ax, ay, 20, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = palette.text;
-          ctx.font = "600 13px system-ui, -apple-system, sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(getInitials(node.person.name), ax, ay);
-        }
-
-        // Name & Gen label
-        ctx.fillStyle = "#1C1917";
-        ctx.font = "600 14px system-ui, -apple-system, sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        const maxTextW = CARD_WIDTH - 76;
-        let displayName = node.person.name;
-        while (
-          ctx.measureText(displayName).width > maxTextW &&
-          displayName.length > 3
-        ) {
-          displayName = displayName.slice(0, -2) + "…";
-        }
-        ctx.fillText(displayName, nx + 64, ny + CARD_HEIGHT / 2 - 9);
+      } else {
+        ctx.fillStyle = palette.avatar;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 20, 0, Math.PI * 2);
+        ctx.fill();
 
         ctx.fillStyle = palette.text;
-        ctx.font = "500 10px system-ui, -apple-system, sans-serif";
-        ctx.fillText(
-          `Gen ${node.generation + 1}`,
-          nx + 64,
-          ny + CARD_HEIGHT / 2 + 12,
-        );
+        ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(getInitials(node.person.name), ax, ay);
       }
 
-      return canvas;
-    }, [layout]);
+      // Name & Gen label
+      ctx.fillStyle = '#1C1917';
+      ctx.font = '600 14px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const maxTextW = CARD_WIDTH - 76;
+      let displayName = node.person.name;
+      while (ctx.measureText(displayName).width > maxTextW && displayName.length > 3) {
+        displayName = displayName.slice(0, -2) + '…';
+      }
+      ctx.fillText(displayName, nx + 64, ny + CARD_HEIGHT / 2 - 9);
+
+      ctx.fillStyle = palette.text;
+      ctx.font = '500 10px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`Gen ${node.generation + 1}`, nx + 64, ny + CARD_HEIGHT / 2 + 12);
+    }
+
+    return canvas;
+  }, [layout]);
 
   // Export tree as crisp 2x PNG image
   const handleExportPng = useCallback(async () => {
@@ -1268,25 +1154,23 @@ export default function App() {
     const canvas = await renderTreeToCanvas();
     if (!canvas) return;
     if (isNative) {
-      if (
-        !(await shareFile("family-tree.png", canvas.toDataURL("image/png")))
-      ) {
-        showToast("Image was not shared.", "error");
+      if (!(await shareFile('family-tree.png', canvas.toDataURL('image/png')))) {
+        showToast('Image was not shared.', 'error');
       }
       return;
     }
-    const link = document.createElement("a");
-    link.download = "family-tree.png";
-    link.href = canvas.toDataURL("image/png");
+    const link = document.createElement('a');
+    link.download = 'family-tree.png';
+    link.href = canvas.toDataURL('image/png');
     link.click();
-    showToast("Downloaded family-tree.png");
+    showToast('Downloaded family-tree.png');
   }, [renderTreeToCanvas, showToast]);
 
   // Clear print image after print dialog closes
   useEffect(() => {
     const onAfterPrint = () => setPrintImageUrl(null);
-    window.addEventListener("afterprint", onAfterPrint);
-    return () => window.removeEventListener("afterprint", onAfterPrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
   }, []);
 
   // Export tree as PDF via native browser Save as PDF (100% offline, zero dependencies)
@@ -1298,89 +1182,75 @@ export default function App() {
       const { width: w, height: h } = canvas;
       const k = Math.min(1, 14000 / Math.max(w, h));
       const pdf = new jsPDF({
-        orientation: w > h ? "landscape" : "portrait",
-        unit: "pt",
+        orientation: w > h ? 'landscape' : 'portrait',
+        unit: 'pt',
         format: [w * k, h * k],
       });
-      pdf.addImage(
-        canvas.toDataURL("image/jpeg", 0.92),
-        "JPEG",
-        0,
-        0,
-        w * k,
-        h * k,
-      );
-      if (!(await shareFile("family-tree.pdf", pdf.output("datauristring")))) {
-        showToast("PDF was not shared.", "error");
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, w * k, h * k);
+      if (!(await shareFile('family-tree.pdf', pdf.output('datauristring')))) {
+        showToast('PDF was not shared.', 'error');
       }
       return;
     }
-    setPrintImageUrl(canvas.toDataURL("image/png"));
+    setPrintImageUrl(canvas.toDataURL('image/png'));
     setTimeout(() => {
       window.print();
     }, 80);
   }, [renderTreeToCanvas]);
 
-  // Export JSON backup
-  const handleExportJson = useCallback(async () => {
+    // Export JSON backup
+  const handleExportJson = useCallback(() => {
     setShareMenuOpen(false);
     if (isNative) {
-      const name = "family-tree.json";
-      const backup = JSON.stringify(treeState, null, 2);
-      const ok = await saveFileToDocuments(name, backup);
-      if (ok) showToast(`Saved to Documents: ${name}`);
-      // Android 10 and older may need storage permission, so fall back to sharing.
-      else {
-        const shared = await shareFile(name, backup, true);
-        if (!shared) showToast("Backup was not saved.", "error");
-      }
+      const name = `family-tree-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      saveToDocuments(name, JSON.stringify(treeState, null, 2)).then((ok) => {
+        if (ok) showToast(`Saved to Documents: ${name}`);
+        // Android 10 and older can't write there without permission, so share instead
+        else
+          shareFile(name, JSON.stringify(treeState, null, 2), true).then((shared) => {
+            if (!shared) showToast('Backup was not saved.', 'error');
+          });
+      });
       return;
     }
     const blob = new Blob([JSON.stringify(treeState, null, 2)], {
-      type: "application/json",
+      type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.download = "family-tree.json";
+    const link = document.createElement('a');
+    link.download = 'family-tree.json';
     link.href = url;
     link.click();
     URL.revokeObjectURL(url);
-    showToast("Exported family-tree.json");
+    showToast('Exported family-tree.json');
   }, [treeState, showToast]);
 
   // Import JSON backup
   const handleImportJson = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
-      e.target.value = "";
+      e.target.value = '';
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const parsed = JSON.parse(String(reader.result || ""));
+          const parsed = JSON.parse(String(reader.result || ''));
           if (
             parsed &&
             Array.isArray(parsed.people) &&
             Array.isArray(parsed.relationships)
           ) {
-            setTreeState({
-              people: parsed.people,
-              relationships: parsed.relationships,
-            });
-            setSelectedPersonId(null);
-            setCollapsedIds(new Set());
-            didInitialFitRef.current = false;
-            showToast(`Imported ${parsed.people.length} family members.`);
+            onImport({ people: parsed.people, relationships: parsed.relationships });
           } else {
-            showToast("Invalid family tree file.", "error");
+            showToast('Invalid family tree file.', 'error');
           }
         } catch {
-          showToast("Could not read JSON file.", "error");
+          showToast('Could not read JSON file.', 'error');
         }
       };
       reader.readAsText(file);
     },
-    [showToast],
+    [showToast, onImport]
   );
 
   // Copy shareable link with encoded tree state in URL hash
@@ -1388,42 +1258,38 @@ export default function App() {
     setShareMenuOpen(false);
     try {
       const encoded = encodeTreeToHash(treeState);
-      const baseUrl = window.location.href.split("#")[0];
+      const baseUrl = window.location.href.split('#')[0];
       const shareUrl = `${baseUrl}#tree=${encoded}`;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard
           .writeText(shareUrl)
-          .then(() => showToast("Shareable link copied to clipboard!"))
+          .then(() => showToast('Shareable link copied to clipboard!'))
           .catch(() => {
-            const ta = document.createElement("textarea");
+            const ta = document.createElement('textarea');
             ta.value = shareUrl;
             document.body.appendChild(ta);
             ta.select();
-            document.execCommand("copy");
+            document.execCommand('copy');
             document.body.removeChild(ta);
-            showToast("Shareable link copied!");
+            showToast('Shareable link copied!');
           });
       } else {
-        const ta = document.createElement("textarea");
+        const ta = document.createElement('textarea');
         ta.value = shareUrl;
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand("copy");
+        document.execCommand('copy');
         document.body.removeChild(ta);
-        showToast("Shareable link copied!");
+        showToast('Shareable link copied!');
       }
     } catch {
-      showToast("Could not create share link.", "error");
+      showToast('Could not create share link.', 'error');
     }
   }, [treeState, showToast]);
 
   // Initial fit on first load when data exists
   useEffect(() => {
-    if (
-      !didInitialFitRef.current &&
-      layout.nodes.length > 0 &&
-      canvasRef.current
-    ) {
+    if (!didInitialFitRef.current && layout.nodes.length > 0 && canvasRef.current) {
       didInitialFitRef.current = true;
       fitToScreen();
     }
@@ -1435,16 +1301,16 @@ export default function App() {
 
   const handlePhotoFileChange = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    setter: (val: string | null) => void,
+    setter: (val: string | null) => void
   ) => {
     const file = e.target.files?.[0];
-    e.target.value = "";
+    e.target.value = '';
     if (!file) return;
     try {
       const dataUrl = await resizeImageToDataUrl(file, 256);
       setter(dataUrl);
     } catch {
-      showToast("Could not load that image.", "error");
+      showToast('Could not load that image.', 'error');
     }
   };
 
@@ -1453,13 +1319,13 @@ export default function App() {
     const trimmed = onboardingName.trim();
     if (!trimmed) return;
     const newPerson: Person = {
-      id: generateId("person"),
+      id: generateId('person'),
       name: trimmed,
       photoUrl: onboardingPhoto,
       createdAt: Date.now(),
     };
     setTreeState({ people: [newPerson], relationships: [] });
-    setOnboardingName("");
+    setOnboardingName('');
     setOnboardingPhoto(null);
     setSelectedPersonId(newPerson.id);
     didInitialFitRef.current = false;
@@ -1469,138 +1335,54 @@ export default function App() {
   const handleLoadDemo = () => {
     const now = Date.now();
     const demoPeople: Person[] = [
-      { id: "demo_gf", name: "Rajesh Sharma", photoUrl: null, createdAt: now },
-      {
-        id: "demo_gm",
-        name: "Sunita Sharma",
-        photoUrl: null,
-        createdAt: now + 1,
-      },
-      {
-        id: "demo_f",
-        name: "Vikram Sharma",
-        photoUrl: null,
-        createdAt: now + 2,
-      },
-      {
-        id: "demo_m",
-        name: "Meera Sharma",
-        photoUrl: null,
-        createdAt: now + 3,
-      },
-      {
-        id: "demo_me",
-        name: "Aarav Sharma",
-        photoUrl: null,
-        createdAt: now + 4,
-      },
-      {
-        id: "demo_sp",
-        name: "Priya Sharma",
-        photoUrl: null,
-        createdAt: now + 5,
-      },
-      {
-        id: "demo_c1",
-        name: "Ananya Sharma",
-        photoUrl: null,
-        createdAt: now + 6,
-      },
+      { id: 'demo_gf', name: 'Rajesh Sharma', photoUrl: null, createdAt: now },
+      { id: 'demo_gm', name: 'Sunita Sharma', photoUrl: null, createdAt: now + 1 },
+      { id: 'demo_f', name: 'Vikram Sharma', photoUrl: null, createdAt: now + 2 },
+      { id: 'demo_m', name: 'Meera Sharma', photoUrl: null, createdAt: now + 3 },
+      { id: 'demo_me', name: 'Aarav Sharma', photoUrl: null, createdAt: now + 4 },
+      { id: 'demo_sp', name: 'Priya Sharma', photoUrl: null, createdAt: now + 5 },
+      { id: 'demo_c1', name: 'Ananya Sharma', photoUrl: null, createdAt: now + 6 },
     ];
     const demoRels: Relationship[] = [
-      {
-        id: "dr_1",
-        type: "spouse",
-        fromId: "demo_gf",
-        toId: "demo_gm",
-        createdAt: now,
-      },
-      {
-        id: "dr_2",
-        type: "parent",
-        fromId: "demo_gf",
-        toId: "demo_f",
-        createdAt: now + 1,
-      },
-      {
-        id: "dr_3",
-        type: "parent",
-        fromId: "demo_gm",
-        toId: "demo_f",
-        createdAt: now + 2,
-      },
-      {
-        id: "dr_4",
-        type: "spouse",
-        fromId: "demo_f",
-        toId: "demo_m",
-        createdAt: now + 3,
-      },
-      {
-        id: "dr_5",
-        type: "parent",
-        fromId: "demo_f",
-        toId: "demo_me",
-        createdAt: now + 4,
-      },
-      {
-        id: "dr_6",
-        type: "parent",
-        fromId: "demo_m",
-        toId: "demo_me",
-        createdAt: now + 5,
-      },
-      {
-        id: "dr_7",
-        type: "spouse",
-        fromId: "demo_me",
-        toId: "demo_sp",
-        createdAt: now + 6,
-      },
-      {
-        id: "dr_8",
-        type: "parent",
-        fromId: "demo_me",
-        toId: "demo_c1",
-        createdAt: now + 7,
-      },
-      {
-        id: "dr_9",
-        type: "parent",
-        fromId: "demo_sp",
-        toId: "demo_c1",
-        createdAt: now + 8,
-      },
+      { id: 'dr_1', type: 'spouse', fromId: 'demo_gf', toId: 'demo_gm', createdAt: now },
+      { id: 'dr_2', type: 'parent', fromId: 'demo_gf', toId: 'demo_f', createdAt: now + 1 },
+      { id: 'dr_3', type: 'parent', fromId: 'demo_gm', toId: 'demo_f', createdAt: now + 2 },
+      { id: 'dr_4', type: 'spouse', fromId: 'demo_f', toId: 'demo_m', createdAt: now + 3 },
+      { id: 'dr_5', type: 'parent', fromId: 'demo_f', toId: 'demo_me', createdAt: now + 4 },
+      { id: 'dr_6', type: 'parent', fromId: 'demo_m', toId: 'demo_me', createdAt: now + 5 },
+      { id: 'dr_7', type: 'spouse', fromId: 'demo_me', toId: 'demo_sp', createdAt: now + 6 },
+      { id: 'dr_8', type: 'parent', fromId: 'demo_me', toId: 'demo_c1', createdAt: now + 7 },
+      { id: 'dr_9', type: 'parent', fromId: 'demo_sp', toId: 'demo_c1', createdAt: now + 8 },
     ];
     setTreeState({ people: demoPeople, relationships: demoRels });
-    setSelectedPersonId("demo_me");
+    setSelectedPersonId('demo_me');
     setCollapsedIds(new Set());
     didInitialFitRef.current = false;
-    showToast("Loaded sample 4-generation family tree.");
+    showToast('Loaded sample 4-generation family tree.');
   };
 
   const openAddModal = (
-    mode: "independent" | "parent" | "child" | "spouse",
-    targetPersonId?: string,
+    mode: 'independent' | 'parent' | 'child' | 'spouse',
+    targetPersonId?: string
   ) => {
-    setNameInput("");
+    setNameInput('');
     setPhotoInput(null);
     setFormError(null);
     setAlsoConnectSpouse(true);
-    setModal({ type: "add_person", mode, targetPersonId });
+    setModal({ type: 'add_person', mode, targetPersonId });
   };
 
   const handleAddPersonSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (modal.type !== "add_person") return;
+    if (modal.type !== 'add_person') return;
     const trimmed = nameInput.trim();
     if (!trimmed) {
-      setFormError("Please enter a name.");
+      setFormError('Please enter a name.');
       return;
     }
 
     const newPerson: Person = {
-      id: generateId("person"),
+      id: generateId('person'),
       name: trimmed,
       photoUrl: photoInput,
       createdAt: Date.now(),
@@ -1609,18 +1391,18 @@ export default function App() {
     const newRelationships: Relationship[] = [];
     const targetId = modal.targetPersonId;
 
-    if (modal.mode === "parent" && targetId) {
+    if (modal.mode === 'parent' && targetId) {
       newRelationships.push({
-        id: generateId("rel"),
-        type: "parent",
+        id: generateId('rel'),
+        type: 'parent',
         fromId: newPerson.id,
         toId: targetId,
         createdAt: Date.now(),
       });
-    } else if (modal.mode === "child" && targetId) {
+    } else if (modal.mode === 'child' && targetId) {
       newRelationships.push({
-        id: generateId("rel"),
-        type: "parent",
+        id: generateId('rel'),
+        type: 'parent',
         fromId: targetId,
         toId: newPerson.id,
         createdAt: Date.now(),
@@ -1629,8 +1411,8 @@ export default function App() {
         const spouses = getSpouses(targetId, treeState.relationships);
         if (spouses.length === 1) {
           newRelationships.push({
-            id: generateId("rel"),
-            type: "parent",
+            id: generateId('rel'),
+            type: 'parent',
             fromId: spouses[0],
             toId: newPerson.id,
             createdAt: Date.now() + 1,
@@ -1644,10 +1426,10 @@ export default function App() {
         next.delete(targetId);
         return next;
       });
-    } else if (modal.mode === "spouse" && targetId) {
+    } else if (modal.mode === 'spouse' && targetId) {
       newRelationships.push({
-        id: generateId("rel"),
-        type: "spouse",
+        id: generateId('rel'),
+        type: 'spouse',
         fromId: targetId,
         toId: newPerson.id,
         createdAt: Date.now(),
@@ -1659,42 +1441,42 @@ export default function App() {
       relationships: [...prev.relationships, ...newRelationships],
     }));
 
-    setModal({ type: "none" });
+    setModal({ type: 'none' });
     setSelectedPersonId(newPerson.id);
     showToast(`Added ${trimmed}.`);
   };
 
   const openConnectExistingModal = (targetPersonId: string) => {
     const others = treeState.people.filter((p) => p.id !== targetPersonId);
-    setConnectOtherId(others[0]?.id || "");
-    setConnectDirection("other_is_parent");
+    setConnectOtherId(others[0]?.id || '');
+    setConnectDirection('other_is_parent');
     setFormError(null);
-    setModal({ type: "connect_existing", targetPersonId });
+    setModal({ type: 'connect_existing', targetPersonId });
   };
 
   const handleConnectExistingSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (modal.type !== "connect_existing") return;
+    if (modal.type !== 'connect_existing') return;
     if (!connectOtherId) {
-      setFormError("Please select a person to connect.");
+      setFormError('Please select a person to connect.');
       return;
     }
 
     const targetId = modal.targetPersonId;
-    let relType: RelationshipType = "parent";
+    let relType: RelationshipType = 'parent';
     let fromId = connectOtherId;
     let toId = targetId;
 
-    if (connectDirection === "other_is_parent") {
-      relType = "parent";
+    if (connectDirection === 'other_is_parent') {
+      relType = 'parent';
       fromId = connectOtherId;
       toId = targetId;
-    } else if (connectDirection === "other_is_child") {
-      relType = "parent";
+    } else if (connectDirection === 'other_is_child') {
+      relType = 'parent';
       fromId = targetId;
       toId = connectOtherId;
     } else {
-      relType = "spouse";
+      relType = 'spouse';
       fromId = targetId;
       toId = connectOtherId;
     }
@@ -1703,7 +1485,7 @@ export default function App() {
       relType,
       fromId,
       toId,
-      treeState.relationships,
+      treeState.relationships
     );
     if (error) {
       setFormError(error);
@@ -1711,7 +1493,7 @@ export default function App() {
     }
 
     const newRel: Relationship = {
-      id: generateId("rel"),
+      id: generateId('rel'),
       type: relType,
       fromId,
       toId,
@@ -1722,8 +1504,8 @@ export default function App() {
       ...prev,
       relationships: [...prev.relationships, newRel],
     }));
-    setModal({ type: "none" });
-    showToast("Relationship connected.");
+    setModal({ type: 'none' });
+    showToast('Relationship connected.');
   };
 
   const openRenameModal = (targetPersonId: string) => {
@@ -1731,24 +1513,24 @@ export default function App() {
     if (!p) return;
     setNameInput(p.name);
     setFormError(null);
-    setModal({ type: "rename", targetPersonId });
+    setModal({ type: 'rename', targetPersonId });
   };
 
   const handleRenameSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (modal.type !== "rename") return;
+    if (modal.type !== 'rename') return;
     const trimmed = nameInput.trim();
     if (!trimmed) {
-      setFormError("Name cannot be empty.");
+      setFormError('Name cannot be empty.');
       return;
     }
     setTreeState((prev) => ({
       ...prev,
       people: prev.people.map((p) =>
-        p.id === modal.targetPersonId ? { ...p, name: trimmed } : p,
+        p.id === modal.targetPersonId ? { ...p, name: trimmed } : p
       ),
     }));
-    setModal({ type: "none" });
+    setModal({ type: 'none' });
     showToast(`Renamed to ${trimmed}.`);
   };
 
@@ -1757,7 +1539,7 @@ export default function App() {
     setTreeState((prev) => ({
       people: prev.people.filter((p) => p.id !== targetPersonId),
       relationships: prev.relationships.filter(
-        (r) => r.fromId !== targetPersonId && r.toId !== targetPersonId,
+        (r) => r.fromId !== targetPersonId && r.toId !== targetPersonId
       ),
     }));
     if (selectedPersonId === targetPersonId) {
@@ -1768,7 +1550,7 @@ export default function App() {
       next.delete(targetPersonId);
       return next;
     });
-    setModal({ type: "none" });
+    setModal({ type: 'none' });
     if (person) showToast(`Removed ${person.name}.`);
   };
 
@@ -1777,7 +1559,7 @@ export default function App() {
       ...prev,
       relationships: prev.relationships.filter((r) => r.id !== relId),
     }));
-    showToast("Connection removed.");
+    showToast('Connection removed.');
   };
 
   const handleResetTree = () => {
@@ -1787,8 +1569,8 @@ export default function App() {
     setPan({ x: 0, y: 0 });
     setZoom(1);
     didInitialFitRef.current = false;
-    setModal({ type: "none" });
-    showToast("Family tree cleared.");
+    setModal({ type: 'none' });
+    showToast('Family tree cleared.');
   };
 
   const toggleCollapse = (personId: string, e: React.MouseEvent) => {
@@ -1806,18 +1588,14 @@ export default function App() {
   // ============================================================================
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const onNode = !!(e.target as HTMLElement).closest(
-      '[data-person-node="true"]',
-    );
-    // A primary pointer starts a new gesture, so drop any stale fingers.
+    const onNode = !!(e.target as HTMLElement).closest('[data-person-node="true"]');
+    // A primary pointer starts a new gesture, so drop any stale fingers
     if (e.isPrimary) {
       activePointersRef.current.clear();
       pinchStartRef.current = null;
       panStartRef.current = null;
-      setIsPanning(false);
     }
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (!onNode) e.currentTarget.setPointerCapture(e.pointerId);
 
     if (activePointersRef.current.size === 2) {
       const pts = Array.from(activePointersRef.current.values());
@@ -1851,20 +1629,17 @@ export default function App() {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activePointersRef.current.has(e.pointerId)) {
-      activePointersRef.current.set(e.pointerId, {
-        x: e.clientX,
-        y: e.clientY,
-      });
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
 
-    if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+    if (activePointersRef.current.size >= 2 && pinchStartRef.current) {
       const pts = Array.from(activePointersRef.current.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const start = pinchStartRef.current;
-      if (start.dist > 0) {
-        const scale = dist / start.dist;
-        const nextZoom = Math.min(2, Math.max(0.25, start.zoom * scale));
-        const ratio = nextZoom / start.zoom;
+      if (pinchStartRef.current.dist > 0) {
+        const scale = dist / pinchStartRef.current.dist;
+        const nextZoom = Math.min(2, Math.max(0.25, pinchStartRef.current.zoom * scale));
+        const ratio = nextZoom / pinchStartRef.current.zoom;
+        const start = pinchStartRef.current;
         const rect = canvasRef.current?.getBoundingClientRect();
         const midX = (pts[0].x + pts[1].x) / 2 - (rect?.left || 0);
         const midY = (pts[0].y + pts[1].y) / 2 - (rect?.top || 0);
@@ -1887,16 +1662,17 @@ export default function App() {
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!activePointersRef.current.has(e.pointerId)) return;
     activePointersRef.current.delete(e.pointerId);
     if (activePointersRef.current.size < 2) {
       pinchStartRef.current = null;
     }
+    // One finger left after a pinch: continue panning from where it is now
     if (activePointersRef.current.size === 1) {
       const [pt] = Array.from(activePointersRef.current.values());
       panStartRef.current = { x: pt.x, y: pt.y, panX: pan.x, panY: pan.y };
       setIsPanning(true);
-    } else {
+    }
+    if (activePointersRef.current.size === 0) {
       setIsPanning(false);
       panStartRef.current = null;
     }
@@ -1934,30 +1710,22 @@ export default function App() {
     if (!selectedPerson) return { parents: [], spouses: [], children: [] };
     const pid = selectedPerson.id;
     const parents = treeState.relationships
-      .filter((r) => r.type === "parent" && r.toId === pid)
+      .filter((r) => r.type === 'parent' && r.toId === pid)
       .map((r) => ({ relId: r.id, person: personMap.get(r.fromId) }))
-      .filter((item): item is { relId: string; person: Person } =>
-        Boolean(item.person),
-      );
+      .filter((item): item is { relId: string; person: Person } => Boolean(item.person));
 
     const children = treeState.relationships
-      .filter((r) => r.type === "parent" && r.fromId === pid)
+      .filter((r) => r.type === 'parent' && r.fromId === pid)
       .map((r) => ({ relId: r.id, person: personMap.get(r.toId) }))
-      .filter((item): item is { relId: string; person: Person } =>
-        Boolean(item.person),
-      );
+      .filter((item): item is { relId: string; person: Person } => Boolean(item.person));
 
     const spouses = treeState.relationships
-      .filter(
-        (r) => r.type === "spouse" && (r.fromId === pid || r.toId === pid),
-      )
+      .filter((r) => r.type === 'spouse' && (r.fromId === pid || r.toId === pid))
       .map((r) => ({
         relId: r.id,
         person: personMap.get(r.fromId === pid ? r.toId : r.fromId),
       }))
-      .filter((item): item is { relId: string; person: Person } =>
-        Boolean(item.person),
-      );
+      .filter((item): item is { relId: string; person: Person } => Boolean(item.person));
 
     return { parents, spouses, children };
   }, [selectedPerson, treeState.relationships, personMap]);
@@ -1991,1078 +1759,759 @@ export default function App() {
       <div
         className="h-screen w-screen overflow-hidden flex flex-col select-none font-sans text-stone-800 print:hidden"
         style={{
-          backgroundColor: "#FAF7F2",
+          backgroundColor: '#FAF7F2',
           fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
-        {/* TOP BAR */}
-        <header className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 bg-white/85 backdrop-blur-md border-b border-stone-200/80 shadow-xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-              <TreeDeciduous className="w-4.5 h-4.5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-semibold tracking-tight text-stone-900 truncate">
-                Family Tree
-              </h1>
-            </div>
-            {treeState.people.length > 0 && (
-              <span className="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-stone-100 text-stone-600">
-                {treeState.people.length}{" "}
-                {treeState.people.length === 1 ? "person" : "people"} ·{" "}
-                {treeState.relationships.length}{" "}
-                {treeState.relationships.length === 1 ? "link" : "links"}
-              </span>
-            )}
+      {/* TOP BAR */}
+      <header className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 bg-white/85 backdrop-blur-md border-b border-stone-200/80 shadow-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <TreeDeciduous className="w-4.5 h-4.5" />
           </div>
-
-          {/* Search + Actions */}
-          <div className="flex items-center gap-2">
-            {treeState.people.length > 0 && (
-              <div className="relative">
-                <div className="flex items-center bg-stone-100/90 hover:bg-stone-100 focus-within:bg-white focus-within:ring-2 focus-within:ring-amber-400/50 rounded-xl px-2.5 py-1.5 border border-stone-200/70 transition-all">
-                  <Search className="w-4 h-4 text-stone-400 shrink-0" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value);
-                      setSearchOpen(true);
-                    }}
-                    onFocus={() => setSearchOpen(true)}
-                    placeholder="Search member..."
-                    className="bg-transparent border-none outline-none text-xs sm:text-sm text-stone-800 placeholder:text-stone-400 pl-2 w-28 sm:w-44"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery("");
-                        setSearchOpen(false);
-                      }}
-                      className="text-stone-400 hover:text-stone-600 p-0.5"
-                      aria-label="Clear search"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {searchOpen && searchQuery.trim() !== "" && (
-                  <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-lg border border-stone-200/90 py-1.5 z-50 max-h-60 overflow-y-auto">
-                    {searchResults.length === 0 ? (
-                      <div className="px-3 py-2 text-xs text-stone-500">
-                        No matching family member
-                      </div>
-                    ) : (
-                      searchResults.map((p) => {
-                        const gen = layout.generations.get(p.id) ?? 0;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedPersonId(p.id);
-                              focusNode(p.id);
-                              setSearchOpen(false);
-                            }}
-                            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-amber-50/70 text-left transition-colors"
-                          >
-                            <PersonAvatar
-                              person={p}
-                              generation={gen}
-                              size="sm"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="text-sm font-medium text-stone-800 truncate">
-                                {p.name}
-                              </div>
-                              <div className="text-[11px] text-stone-400">
-                                Generation {gen + 1}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShareMenuOpen((o) => !o)}
-                title="Export or Share"
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white hover:bg-stone-100 border border-stone-200/90 text-stone-700 text-xs sm:text-sm font-medium shadow-xs transition-all cursor-pointer"
-              >
-                <Share2 className="w-4 h-4" />
-                <span className="hidden sm:inline">Share</span>
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-base font-semibold tracking-tight text-stone-900 truncate">
+              <button type="button" onClick={onOpenTrees} className="max-w-full truncate cursor-pointer">
+                {treeName} ▾
               </button>
-              {shareMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-2xl shadow-xl border border-stone-200/90 py-1.5 z-50">
-                  <button
-                    type="button"
-                    disabled={treeState.people.length === 0}
-                    onClick={handleExportPdf}
-                    className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-rose-50/70 disabled:opacity-40 disabled:cursor-not-allowed text-left cursor-pointer"
-                  >
-                    <FileText className="w-4 h-4 text-rose-600" />
-                    <span>Download PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={treeState.people.length === 0}
-                    onClick={handleExportPng}
-                    className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-amber-50/70 disabled:opacity-40 disabled:cursor-not-allowed text-left cursor-pointer"
-                  >
-                    <ImageIcon className="w-4 h-4 text-amber-600" />
-                    <span>Download Image (PNG)</span>
-                  </button>
-                  {!isNative && (
-                    <button
-                      type="button"
-                      disabled={treeState.people.length === 0}
-                      onClick={handleCopyShareLink}
-                      className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-sky-50/70 disabled:opacity-40 disabled:cursor-not-allowed text-left cursor-pointer"
-                    >
-                      <Link2 className="w-4 h-4 text-sky-600" />
-                      <span>Copy Shareable Link</span>
-                    </button>
-                  )}
-                  <div className="my-1 border-t border-stone-100" />
-                  <button
-                    type="button"
-                    disabled={treeState.people.length === 0}
-                    onClick={handleExportJson}
-                    className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed text-left cursor-pointer"
-                  >
-                    <Download className="w-4 h-4 text-stone-500" />
-                    <span>Export Backup (JSON)</span>
-                  </button>
+            </h1>
+          </div>
+          {treeState.people.length > 0 && (
+            <span className="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-stone-100 text-stone-600">
+              {treeState.people.length}{' '}
+              {treeState.people.length === 1 ? 'person' : 'people'} ·{' '}
+              {treeState.relationships.length}{' '}
+              {treeState.relationships.length === 1 ? 'link' : 'links'}
+            </span>
+          )}
+        </div>
+
+        {/* Search + Actions */}
+        <div className="flex items-center gap-2">
+          {treeState.people.length > 0 && (
+            <div className="relative">
+              <div className="flex items-center bg-stone-100/90 hover:bg-stone-100 focus-within:bg-white focus-within:ring-2 focus-within:ring-amber-400/50 rounded-xl px-2.5 py-1.5 border border-stone-200/70 transition-all">
+                <Search className="w-4 h-4 text-stone-400 shrink-0" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(true);
+                  }}
+                  onFocus={() => setSearchOpen(true)}
+                  placeholder="Search member..."
+                  className="bg-transparent border-none outline-none text-xs sm:text-sm text-stone-800 placeholder:text-stone-400 pl-2 w-28 sm:w-44"
+                />
+                {searchQuery && (
                   <button
                     type="button"
                     onClick={() => {
-                      setShareMenuOpen(false);
-                      fileInputRef.current?.click();
+                      setSearchQuery('');
+                      setSearchOpen(false);
                     }}
-                    className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50 text-left cursor-pointer"
+                    className="text-stone-400 hover:text-stone-600 p-0.5"
+                    aria-label="Clear search"
                   >
-                    <Upload className="w-4 h-4 text-stone-500" />
-                    <span>Import Backup (JSON)</span>
+                    <X className="w-3.5 h-3.5" />
                   </button>
+                )}
+              </div>
+
+              {searchOpen && searchQuery.trim() !== '' && (
+                <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-lg border border-stone-200/90 py-1.5 z-50 max-h-60 overflow-y-auto">
+                  {searchResults.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-stone-500">
+                      No matching family member
+                    </div>
+                  ) : (
+                    searchResults.map((p) => {
+                      const gen = layout.generations.get(p.id) ?? 0;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPersonId(p.id);
+                            focusNode(p.id);
+                            setSearchOpen(false);
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-amber-50/70 text-left transition-colors"
+                        >
+                          <PersonAvatar person={p} generation={gen} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium text-stone-800 truncate">
+                              {p.name}
+                            </div>
+                            <div className="text-[11px] text-stone-400">
+                              Generation {gen + 1}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
               )}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={handleImportJson}
-                className="hidden"
-              />
             </div>
+          )}
 
+          <div className="relative">
             <button
               type="button"
-              onClick={() => openAddModal("independent")}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-stone-900 hover:bg-stone-800 active:scale-[0.98] text-white text-xs sm:text-sm font-medium shadow-xs transition-all cursor-pointer"
+              onClick={() => setShareMenuOpen((o) => !o)}
+              title="Export or Share"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white hover:bg-stone-100 border border-stone-200/90 text-stone-700 text-xs sm:text-sm font-medium shadow-xs transition-all cursor-pointer"
             >
-              <UserPlus className="w-4 h-4" />
-              <span>Add Person</span>
+              <Share2 className="w-4 h-4" />
+              <span className="hidden sm:inline">Share</span>
             </button>
-
-            {treeState.people.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setModal({ type: "reset_confirm" })}
-                title="Clear family tree"
-                className="p-2 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
-                aria-label="Clear family tree"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* MAIN INTERACTIVE TREE CANVAS */}
-        <main
-          ref={canvasRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          onWheel={handleWheel}
-          onClick={() => {
-            if (searchOpen) setSearchOpen(false);
-            if (shareMenuOpen) setShareMenuOpen(false);
-          }}
-          className={`relative flex-1 overflow-hidden touch-none ${
-            isPanning ? "cursor-grabbing" : "cursor-grab"
-          }`}
-          style={{
-            backgroundImage:
-              "radial-gradient(circle, rgba(168, 162, 158, 0.25) 1px, transparent 1px)",
-            backgroundSize: "24px 24px",
-          }}
-        >
-          {/* EMPTY STATE ONBOARDING */}
-          {treeState.people.length === 0 ? (
-            <div className="absolute inset-0 flex items-center justify-center p-4">
-              <div className="w-full max-w-md bg-white/95 backdrop-blur-sm rounded-3xl shadow-xl shadow-stone-200/60 border border-stone-200/80 p-6 sm:p-8 text-center">
-                <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
-                  <Users className="w-7 h-7" />
-                </div>
-                <h2 className="text-xl font-semibold text-stone-900 mb-1.5">
-                  Start Your Family Tree
-                </h2>
-                <p className="text-sm text-stone-500 mb-6 leading-relaxed">
-                  Enter your name or a family member&apos;s name to create the
-                  first person. You can add parents, spouses, and children next.
-                </p>
-                <form
-                  onSubmit={handleCreateFirstPerson}
-                  className="space-y-3.5"
+            {shareMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-2xl shadow-xl border border-stone-200/90 py-1.5 z-50">
+                <button
+                  type="button"
+                  disabled={treeState.people.length === 0}
+                  onClick={handleExportPdf}
+                  className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-rose-50/70 disabled:opacity-40 disabled:cursor-not-allowed text-left cursor-pointer"
                 >
-                  <div className="flex flex-col items-center gap-2">
-                    <label className="relative group cursor-pointer">
-                      {onboardingPhoto ? (
-                        <img
-                          src={onboardingPhoto}
-                          alt="Preview"
-                          className="w-16 h-16 rounded-full object-cover border-2 border-amber-300 shadow-sm"
-                        />
-                      ) : (
-                        <div className="w-16 h-16 rounded-full bg-stone-100 border-2 border-dashed border-stone-300 group-hover:border-amber-400 flex flex-col items-center justify-center text-stone-400 group-hover:text-amber-600 transition-colors">
-                          <Camera className="w-5 h-5" />
-                        </div>
-                      )}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) =>
-                          handlePhotoFileChange(e, setOnboardingPhoto)
-                        }
-                        className="hidden"
-                      />
-                    </label>
-                    <div className="flex items-center gap-2 text-xs text-stone-500">
-                      <span>
-                        {onboardingPhoto
-                          ? "Photo added"
-                          : "Add photo (optional)"}
-                      </span>
-                      {onboardingPhoto && (
-                        <button
-                          type="button"
-                          onClick={() => setOnboardingPhoto(null)}
-                          className="text-rose-600 hover:underline cursor-pointer"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <input
-                    type="text"
-                    autoFocus
-                    value={onboardingName}
-                    onChange={(e) => setOnboardingName(e.target.value)}
-                    placeholder="Enter a person's name (e.g., Your Name)"
-                    className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-stone-50/70 focus:bg-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30 outline-none text-sm text-stone-900 placeholder:text-stone-400 transition-all"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!onboardingName.trim()}
-                    className="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 disabled:cursor-not-allowed text-white text-sm font-medium shadow-sm transition-all cursor-pointer"
-                  >
-                    Add First Person
-                  </button>
-                </form>
-                <div className="mt-4 pt-4 border-t border-stone-100">
-                  <button
-                    type="button"
-                    onClick={handleLoadDemo}
-                    className="w-full py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 border border-amber-200/80 text-amber-900 text-xs font-medium transition-colors cursor-pointer"
-                  >
-                    Try Sample Family Demo
-                  </button>
-                </div>
+                  <FileText className="w-4 h-4 text-rose-600" />
+                  <span>Download PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={treeState.people.length === 0}
+                  onClick={handleExportPng}
+                  className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-amber-50/70 disabled:opacity-40 disabled:cursor-not-allowed text-left cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-amber-600" />
+                  <span>Download Image (PNG)</span>
+                </button>
+                {!isNative && (<button
+                  type="button"
+                  disabled={treeState.people.length === 0}
+                  onClick={handleCopyShareLink}
+                  className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-sky-50/70 disabled:opacity-40 disabled:cursor-not-allowed text-left cursor-pointer"
+                >
+                  <Link2 className="w-4 h-4 text-sky-600" />
+                  <span>Copy Shareable Link</span>
+                </button>)}
+                <div className="my-1 border-t border-stone-100" />
+                <button
+                  type="button"
+                  disabled={treeState.people.length === 0}
+                  onClick={handleExportJson}
+                  className="w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed text-left cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-stone-500" />
+                  <span>Export Backup (JSON)</span>
+                </button>
               </div>
-            </div>
-          ) : (
-            /* TRANSFORMED TREE STAGE */
-            <div
-              className="absolute top-0 left-0 origin-top-left transition-transform duration-75 ease-out"
-              style={{
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              }}
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleImportJson}
+              className="hidden"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShareMenuOpen(false);
+              fileInputRef.current?.click();
+            }}
+            title="Import backup"
+            aria-label="Import backup"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-2 rounded-xl bg-white hover:bg-stone-100 border border-stone-200/90 text-stone-700 text-xs sm:text-sm font-medium cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span className="hidden sm:inline">Import</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAddModal('independent')}
+            className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-stone-900 hover:bg-stone-800 active:scale-[0.98] text-white text-xs sm:text-sm font-medium shadow-xs transition-all cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Add Person</span>
+          </button>
+
+          {treeState.people.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setModal({ type: 'reset_confirm' })}
+              title="Clear family tree"
+              className="p-2 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+              aria-label="Clear family tree"
             >
-              {/* SVG CONNECTING LINES */}
-              <svg
-                className="pointer-events-none overflow-visible"
-                style={{
-                  position: "absolute",
-                  left: svgBounds.minX,
-                  top: svgBounds.minY,
-                  width: svgBounds.width,
-                  height: svgBounds.height,
-                }}
-                viewBox={`${svgBounds.minX} ${svgBounds.minY} ${svgBounds.width} ${svgBounds.height}`}
-              >
-                {/* Parent-Child Lines */}
-                {layout.parentChildEdges.map((edge) => {
-                  const midY = (edge.parentY + edge.childY) / 2;
-                  const isHighlighted =
-                    selectedPersonId &&
-                    (edge.childId === selectedPersonId ||
-                      edge.parentIds.includes(selectedPersonId));
-                  const d = `M ${edge.parentX} ${edge.parentY} L ${edge.parentX} ${midY} L ${edge.childX} ${midY} L ${edge.childX} ${edge.childY}`;
-                  return (
-                    <g key={edge.id}>
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke={isHighlighted ? "#D97706" : "#CBD5E1"}
-                        strokeWidth={isHighlighted ? 2.5 : 2}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="transition-colors duration-200"
-                      />
-                      <circle
-                        cx={edge.childX}
-                        cy={edge.childY}
-                        r={3.5}
-                        fill={isHighlighted ? "#D97706" : "#94A3B8"}
-                      />
-                    </g>
-                  );
-                })}
+              <RotateCcw className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </header>
 
-                {/* Spouse Lines */}
-                {layout.spouseEdges.map((edge) => {
-                  const isHighlighted =
-                    selectedPersonId &&
-                    (edge.fromId === selectedPersonId ||
-                      edge.toId === selectedPersonId);
-                  const midX = (edge.x1 + edge.x2) / 2;
-                  const midY = (edge.y1 + edge.y2) / 2;
-                  return (
-                    <g key={edge.id}>
-                      <line
-                        x1={edge.x1}
-                        y1={edge.y1}
-                        x2={edge.x2}
-                        y2={edge.y2}
-                        stroke={isHighlighted ? "#E11D48" : "#FDA4AF"}
-                        strokeWidth={isHighlighted ? 2.5 : 2}
-                        strokeDasharray={isHighlighted ? undefined : "4 3"}
+      {/* MAIN INTERACTIVE TREE CANVAS */}
+      <main
+        ref={canvasRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={handlePointerUp}
+        onWheel={handleWheel}
+        onClick={() => {
+          if (searchOpen) setSearchOpen(false);
+          if (shareMenuOpen) setShareMenuOpen(false);
+        }}
+        className={`relative flex-1 overflow-hidden touch-none ${
+          isPanning ? 'cursor-grabbing' : 'cursor-grab'
+        }`}
+        style={{
+          backgroundImage:
+            'radial-gradient(circle, rgba(168, 162, 158, 0.25) 1px, transparent 1px)',
+          backgroundSize: '24px 24px',
+        }}
+      >
+        {/* EMPTY STATE ONBOARDING */}
+        {treeState.people.length === 0 ? (
+          <div className="absolute inset-0 flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-white/95 backdrop-blur-sm rounded-3xl shadow-xl shadow-stone-200/60 border border-stone-200/80 p-6 sm:p-8 text-center">
+              <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                <Users className="w-7 h-7" />
+              </div>
+              <h2 className="text-xl font-semibold text-stone-900 mb-1.5">
+                Start Your Family Tree
+              </h2>
+              <p className="text-sm text-stone-500 mb-6 leading-relaxed">
+                Enter your name or a family member&apos;s name to create the first
+                person. You can add parents, spouses, and children next.
+              </p>
+              <form onSubmit={handleCreateFirstPerson} className="space-y-3.5">
+                <div className="flex flex-col items-center gap-2">
+                  <label className="relative group cursor-pointer">
+                    {onboardingPhoto ? (
+                      <img
+                        src={onboardingPhoto}
+                        alt="Preview"
+                        className="w-16 h-16 rounded-full object-cover border-2 border-amber-300 shadow-sm"
                       />
-                      <circle
-                        cx={midX}
-                        cy={midY}
-                        r={9}
-                        fill="#FFF1F2"
-                        stroke={isHighlighted ? "#E11D48" : "#FDA4AF"}
-                        strokeWidth={1.5}
-                      />
-                      <path
-                        d={`M ${midX} ${midY + 3.2} C ${midX - 4.5} ${midY}, ${midX - 4.5} ${midY - 3.5}, ${midX - 2} ${midY - 3.5} C ${midX - 0.8} ${midY - 3.5}, ${midX} ${midY - 2.3}, ${midX} ${midY - 2.3} C ${midX} ${midY - 2.3}, ${midX + 0.8} ${midY - 3.5}, ${midX + 2} ${midY - 3.5} C ${midX + 4.5} ${midY - 3.5}, ${midX + 4.5} ${midY}, ${midX} ${midY + 3.2} Z`}
-                        fill="#E11D48"
-                      />
-                    </g>
-                  );
-                })}
-              </svg>
-
-              {/* PERSON CARDS */}
-              {layout.nodes.map((node) => {
-                const {
-                  person,
-                  x,
-                  y,
-                  generation,
-                  hasChildren,
-                  isCollapsed,
-                  hiddenDescendantCount,
-                } = node;
-                const style = getGenStyle(generation);
-                const isSelected = selectedPersonId === person.id;
-
-                return (
-                  <div
-                    key={person.id}
-                    data-person-node="true"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedPersonId(person.id);
-                    }}
-                    style={{
-                      left: x,
-                      top: y,
-                      width: CARD_WIDTH,
-                      height: CARD_HEIGHT,
-                    }}
-                    className={`absolute rounded-2xl border backdrop-blur-sm shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer flex items-center gap-3 px-3.5 ${
-                      style.cardBg
-                    } ${isSelected ? style.selectedBorder : style.border}`}
-                  >
-                    {/* Subtle top generation accent */}
-                    <div
-                      className={`absolute top-0 left-4 right-4 h-1 rounded-b-full opacity-75 ${style.accentBar}`}
-                    />
-
-                    <PersonAvatar
-                      person={person}
-                      generation={generation}
-                      size="md"
-                    />
-
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-stone-900 truncate leading-snug">
-                        {person.name}
+                    ) : (
+                      <div className="w-16 h-16 rounded-full bg-stone-100 border-2 border-dashed border-stone-300 group-hover:border-amber-400 flex flex-col items-center justify-center text-stone-400 group-hover:text-amber-600 transition-colors">
+                        <Camera className="w-5 h-5" />
                       </div>
-                      <div className="mt-0.5 inline-flex items-center">
-                        <span
-                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md ${style.badge}`}
-                        >
-                          Gen {generation + 1}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Expand / Collapse Branch Toggle */}
-                    {hasChildren && (
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handlePhotoFileChange(e, setOnboardingPhoto)}
+                      className="hidden"
+                    />
+                  </label>
+                  <div className="flex items-center gap-2 text-xs text-stone-500">
+                    <span>{onboardingPhoto ? 'Photo added' : 'Add photo (optional)'}</span>
+                    {onboardingPhoto && (
                       <button
                         type="button"
-                        onClick={(e) => toggleCollapse(person.id, e)}
-                        title={
-                          isCollapsed ? "Expand branch" : "Collapse branch"
-                        }
-                        className="absolute -bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-white border border-stone-200 shadow-xs text-[11px] font-medium text-stone-600 hover:text-stone-900 hover:border-stone-300 transition-colors cursor-pointer"
+                        onClick={() => setOnboardingPhoto(null)}
+                        className="text-rose-600 hover:underline cursor-pointer"
                       >
-                        {isCollapsed ? (
-                          <>
-                            <ChevronDown className="w-3 h-3" />
-                            <span>+{hiddenDescendantCount}</span>
-                          </>
-                        ) : (
-                          <ChevronUp className="w-3 h-3" />
-                        )}
+                        Remove
                       </button>
                     )}
                   </div>
+                </div>
+                <input
+                  type="text"
+                  autoFocus
+                  value={onboardingName}
+                  onChange={(e) => setOnboardingName(e.target.value)}
+                  placeholder="Enter a person's name (e.g., Your Name)"
+                  className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-stone-50/70 focus:bg-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30 outline-none text-sm text-stone-900 placeholder:text-stone-400 transition-all"
+                />
+                <button
+                  type="submit"
+                  disabled={!onboardingName.trim()}
+                  className="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 disabled:cursor-not-allowed text-white text-sm font-medium shadow-sm transition-all cursor-pointer"
+                >
+                  Add First Person
+                </button>
+              </form>
+              <div className="mt-4 pt-4 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={handleLoadDemo}
+                  className="w-full py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 border border-amber-200/80 text-amber-900 text-xs font-medium transition-colors cursor-pointer"
+                >
+                  Try Sample Family Demo
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* TRANSFORMED TREE STAGE */
+          <div
+            className="absolute top-0 left-0 origin-top-left"
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            }}
+          >
+            {/* SVG CONNECTING LINES */}
+            <svg
+              className="pointer-events-none overflow-visible"
+              style={{
+                position: 'absolute',
+                left: svgBounds.minX,
+                top: svgBounds.minY,
+                width: svgBounds.width,
+                height: svgBounds.height,
+              }}
+              viewBox={`${svgBounds.minX} ${svgBounds.minY} ${svgBounds.width} ${svgBounds.height}`}
+            >
+              {/* Parent-Child Lines */}
+              {layout.parentChildEdges.map((edge) => {
+                const midY = (edge.parentY + edge.childY) / 2;
+                const isHighlighted =
+                  selectedPersonId &&
+                  (edge.childId === selectedPersonId ||
+                    edge.parentIds.includes(selectedPersonId));
+                const d = `M ${edge.parentX} ${edge.parentY} L ${edge.parentX} ${midY} L ${edge.childX} ${midY} L ${edge.childX} ${edge.childY}`;
+                return (
+                  <g key={edge.id}>
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={isHighlighted ? '#D97706' : '#CBD5E1'}
+                      strokeWidth={isHighlighted ? 2.5 : 2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="transition-colors duration-200"
+                    />
+                    <circle
+                      cx={edge.childX}
+                      cy={edge.childY}
+                      r={3.5}
+                      fill={isHighlighted ? '#D97706' : '#94A3B8'}
+                    />
+                  </g>
                 );
               })}
-            </div>
-          )}
 
-          {/* FLOATING ZOOM & FIT CONTROLS */}
-          {treeState.people.length > 0 && (
-            <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1 bg-white/90 backdrop-blur-md border border-stone-200/90 rounded-2xl p-1.5 shadow-md">
-              <button
-                type="button"
-                onClick={() => zoomBy(1 / 1.15)}
-                title="Zoom out (-)"
-                className="p-2 rounded-xl text-stone-600 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer"
-                aria-label="Zoom out"
-              >
-                <ZoomOut className="w-4 h-4" />
-              </button>
-              <span className="text-xs font-medium text-stone-600 w-11 text-center tabular-nums">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() => zoomBy(1.15)}
-                title="Zoom in (+)"
-                className="p-2 rounded-xl text-stone-600 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer"
-                aria-label="Zoom in"
-              >
-                <ZoomIn className="w-4 h-4" />
-              </button>
-              <div className="w-px h-5 bg-stone-200 mx-0.5" />
-              <button
-                type="button"
-                onClick={fitToScreen}
-                title="Fit entire tree to screen"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Fit</span>
-              </button>
-            </div>
-          )}
-
-          {/* SELECTED PERSON ACTION MENU (Responsive floating card / bottom sheet) */}
-          {selectedPerson && modal.type === "none" && (
-            <aside
-              data-person-node="true"
-              className="absolute z-30 bottom-3 left-3 right-3 sm:right-auto sm:top-4 sm:bottom-auto sm:left-4 sm:w-80 bg-white/95 backdrop-blur-md rounded-3xl border border-stone-200/90 shadow-xl p-4 sm:p-5 transition-all"
-            >
-              {/* Header */}
-              <div className="flex items-start justify-between gap-3 mb-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setModal({
-                        type: "edit_photo",
-                        targetPersonId: selectedPerson.id,
-                      })
-                    }
-                    title="Change profile photo"
-                    className="relative group rounded-full cursor-pointer shrink-0"
-                  >
-                    <PersonAvatar
-                      person={selectedPerson}
-                      generation={
-                        layout.generations.get(selectedPerson.id) ?? 0
-                      }
-                      size="lg"
+              {/* Spouse Lines */}
+              {layout.spouseEdges.map((edge) => {
+                const isHighlighted =
+                  selectedPersonId &&
+                  (edge.fromId === selectedPersonId || edge.toId === selectedPersonId);
+                const midX = (edge.x1 + edge.x2) / 2;
+                const midY = (edge.y1 + edge.y2) / 2;
+                return (
+                  <g key={edge.id}>
+                    <line
+                      x1={edge.x1}
+                      y1={edge.y1}
+                      x2={edge.x2}
+                      y2={edge.y2}
+                      stroke={isHighlighted ? '#E11D48' : '#FDA4AF'}
+                      strokeWidth={isHighlighted ? 2.5 : 2}
+                      strokeDasharray={isHighlighted ? undefined : '4 3'}
                     />
-                    <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white border border-stone-200 shadow-xs flex items-center justify-center text-stone-600 group-hover:text-amber-600">
-                      <Camera className="w-3 h-3" />
-                    </span>
-                  </button>
-                  <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-stone-900 truncate">
-                      {selectedPerson.name}
-                    </h2>
-                    <p className="text-xs text-stone-500">
-                      Generation{" "}
-                      {(layout.generations.get(selectedPerson.id) ?? 0) + 1}
-                    </p>
+                    <circle
+                      cx={midX}
+                      cy={midY}
+                      r={9}
+                      fill="#FFF1F2"
+                      stroke={isHighlighted ? '#E11D48' : '#FDA4AF'}
+                      strokeWidth={1.5}
+                    />
+                    <path
+                      d={`M ${midX} ${midY + 3.2} C ${midX - 4.5} ${midY}, ${midX - 4.5} ${midY - 3.5}, ${midX - 2} ${midY - 3.5} C ${midX - 0.8} ${midY - 3.5}, ${midX} ${midY - 2.3}, ${midX} ${midY - 2.3} C ${midX} ${midY - 2.3}, ${midX + 0.8} ${midY - 3.5}, ${midX + 2} ${midY - 3.5} C ${midX + 4.5} ${midY - 3.5}, ${midX + 4.5} ${midY}, ${midX} ${midY + 3.2} Z`}
+                      fill="#E11D48"
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+
+            {/* PERSON CARDS */}
+            {layout.nodes.map((node) => {
+              const { person, x, y, generation, hasChildren, isCollapsed, hiddenDescendantCount } =
+                node;
+              const style = getGenStyle(generation);
+              const isSelected = selectedPersonId === person.id;
+
+              return (
+                <div
+                  key={person.id}
+                  data-person-node="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedPersonId(person.id);
+                  }}
+                  style={{
+                    left: x,
+                    top: y,
+                    width: CARD_WIDTH,
+                    height: CARD_HEIGHT,
+                  }}
+                  className={`absolute rounded-2xl border backdrop-blur-sm shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer flex items-center gap-3 px-3.5 ${
+                    style.cardBg
+                  } ${isSelected ? style.selectedBorder : style.border}`}
+                >
+                  {/* Subtle top generation accent */}
+                  <div
+                    className={`absolute top-0 left-4 right-4 h-1 rounded-b-full opacity-75 ${style.accentBar}`}
+                  />
+
+                  <PersonAvatar person={person} generation={generation} size="md" />
+
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-stone-900 truncate leading-snug">
+                      {person.name}
+                    </div>
+                    <div className="mt-0.5 inline-flex items-center">
+                      <span
+                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md ${style.badge}`}
+                      >
+                        Gen {generation + 1}
+                      </span>
+                    </div>
                   </div>
+
+                  {/* Expand / Collapse Branch Toggle */}
+                  {hasChildren && (
+                    <button
+                      type="button"
+                      onClick={(e) => toggleCollapse(person.id, e)}
+                      title={isCollapsed ? 'Expand branch' : 'Collapse branch'}
+                      className="absolute -bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-white border border-stone-200 shadow-xs text-[11px] font-medium text-stone-600 hover:text-stone-900 hover:border-stone-300 transition-colors cursor-pointer"
+                    >
+                      {isCollapsed ? (
+                        <>
+                          <ChevronDown className="w-3 h-3" />
+                          <span>+{hiddenDescendantCount}</span>
+                        </>
+                      ) : (
+                        <ChevronUp className="w-3 h-3" />
+                      )}
+                    </button>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPersonId(null)}
-                  className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
-                  aria-label="Close menu"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Existing connections summary */}
-              {(selectedRelations.parents.length > 0 ||
-                selectedRelations.spouses.length > 0 ||
-                selectedRelations.children.length > 0) && (
-                <div className="mb-3.5 p-2.5 rounded-2xl bg-stone-50 border border-stone-100 space-y-1.5 max-h-32 overflow-y-auto">
-                  {selectedRelations.parents.map(({ relId, person }) => (
-                    <div
-                      key={relId}
-                      className="flex items-center justify-between text-xs text-stone-600"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedPersonId(person.id);
-                          focusNode(person.id);
-                        }}
-                        className="truncate hover:text-stone-900 text-left cursor-pointer"
-                      >
-                        <span className="text-stone-400 mr-1">Parent:</span>
-                        <span className="font-medium">{person.name}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRelationship(relId)}
-                        title="Remove connection"
-                        className="text-stone-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer"
-                      >
-                        <Unlink className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                  {selectedRelations.spouses.map(({ relId, person }) => (
-                    <div
-                      key={relId}
-                      className="flex items-center justify-between text-xs text-stone-600"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedPersonId(person.id);
-                          focusNode(person.id);
-                        }}
-                        className="truncate hover:text-stone-900 text-left cursor-pointer"
-                      >
-                        <span className="text-rose-500 mr-1">Spouse:</span>
-                        <span className="font-medium">{person.name}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRelationship(relId)}
-                        title="Remove connection"
-                        className="text-stone-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer"
-                      >
-                        <Unlink className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                  {selectedRelations.children.map(({ relId, person }) => (
-                    <div
-                      key={relId}
-                      className="flex items-center justify-between text-xs text-stone-600"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedPersonId(person.id);
-                          focusNode(person.id);
-                        }}
-                        className="truncate hover:text-stone-900 text-left cursor-pointer"
-                      >
-                        <span className="text-stone-400 mr-1">Child:</span>
-                        <span className="font-medium">{person.name}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRelationship(relId)}
-                        title="Remove connection"
-                        className="text-stone-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer"
-                      >
-                        <Unlink className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* 6 Core Actions */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => openAddModal("parent", selectedPerson.id)}
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-amber-50 border border-stone-200/80 hover:border-amber-200 text-xs font-medium text-stone-800 transition-colors cursor-pointer"
-                >
-                  <ArrowUp className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span>Add Parent</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openAddModal("child", selectedPerson.id)}
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-emerald-50 border border-stone-200/80 hover:border-emerald-200 text-xs font-medium text-stone-800 transition-colors cursor-pointer"
-                >
-                  <ArrowDown className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Add Child</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openAddModal("spouse", selectedPerson.id)}
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-rose-50 border border-stone-200/80 hover:border-rose-200 text-xs font-medium text-stone-800 transition-colors cursor-pointer"
-                >
-                  <Heart className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                  <span>Add Spouse</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={treeState.people.length < 2}
-                  onClick={() => openConnectExistingModal(selectedPerson.id)}
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-sky-50 border border-stone-200/80 hover:border-sky-200 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-medium text-stone-800 transition-colors cursor-pointer"
-                >
-                  <Link2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                  <span>Connect Existing</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openRenameModal(selectedPerson.id)}
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-200/80 text-xs font-medium text-stone-700 transition-colors cursor-pointer"
-                >
-                  <Pencil className="w-3.5 h-3.5 text-stone-500 shrink-0" />
-                  <span>Rename</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setModal({
-                      type: "delete_confirm",
-                      targetPersonId: selectedPerson.id,
-                    })
-                  }
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-rose-50 border border-stone-200/80 hover:border-rose-200 text-xs font-medium text-rose-600 transition-colors cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Delete</span>
-                </button>
-              </div>
-            </aside>
-          )}
-        </main>
-
-        {/* TOAST NOTIFICATION */}
-        {toast && (
-          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-stone-900 text-white text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2 pointer-events-none">
-            <Check className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{toast.message}</span>
+              );
+            })}
           </div>
         )}
 
-        {/* MODALS */}
-        {modal.type !== "none" && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/35 backdrop-blur-xs"
-            onClick={() => setModal({ type: "none" })}
-          >
-            <div
-              className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-stone-200 p-5 sm:p-6"
-              onClick={(e) => e.stopPropagation()}
+        {/* FLOATING ZOOM & FIT CONTROLS */}
+        {treeState.people.length > 0 && (
+          <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1 bg-white/90 backdrop-blur-md border border-stone-200/90 rounded-2xl p-1.5 shadow-md">
+            <button
+              type="button"
+              onClick={() => zoomBy(1 / 1.15)}
+              title="Zoom out (-)"
+              className="p-2 rounded-xl text-stone-600 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer"
+              aria-label="Zoom out"
             >
-              {/* ADD PERSON MODAL */}
-              {modal.type === "add_person" && (
-                <form onSubmit={handleAddPersonSubmit} className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold text-stone-900">
-                      {modal.mode === "independent" && "Add Family Member"}
-                      {modal.mode === "parent" &&
-                        `Add Parent of ${personMap.get(modal.targetPersonId || "")?.name || ""}`}
-                      {modal.mode === "child" &&
-                        `Add Child of ${personMap.get(modal.targetPersonId || "")?.name || ""}`}
-                      {modal.mode === "spouse" &&
-                        `Add Spouse of ${personMap.get(modal.targetPersonId || "")?.name || ""}`}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setModal({ type: "none" })}
-                      className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span className="text-xs font-medium text-stone-600 w-11 text-center tabular-nums">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => zoomBy(1.15)}
+              title="Zoom in (+)"
+              className="p-2 rounded-xl text-stone-600 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer"
+              aria-label="Zoom in"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <div className="w-px h-5 bg-stone-200 mx-0.5" />
+            <button
+              type="button"
+              onClick={fitToScreen}
+              title="Fit entire tree to screen"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Fit</span>
+            </button>
+          </div>
+        )}
 
-                  <div className="flex items-center gap-3">
-                    <label className="relative group cursor-pointer shrink-0">
-                      {photoInput ? (
-                        <img
-                          src={photoInput}
-                          alt="Preview"
-                          className="w-12 h-12 rounded-full object-cover border border-amber-300 shadow-xs"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 rounded-full bg-stone-100 border border-dashed border-stone-300 group-hover:border-amber-400 flex items-center justify-center text-stone-400 group-hover:text-amber-600 transition-colors">
-                          <Camera className="w-4 h-4" />
-                        </div>
-                      )}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) =>
-                          handlePhotoFileChange(e, setPhotoInput)
-                        }
-                        className="hidden"
-                      />
-                    </label>
-                    <div className="text-xs text-stone-500">
-                      <div className="font-medium text-stone-700">
-                        Profile Photo (optional)
-                      </div>
-                      {photoInput ? (
-                        <button
-                          type="button"
-                          onClick={() => setPhotoInput(null)}
-                          className="text-rose-600 hover:underline cursor-pointer"
-                        >
-                          Remove photo
-                        </button>
-                      ) : (
-                        <span>Tap icon to choose an image</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                      Full Name
-                    </label>
-                    <input
-                      type="text"
-                      autoFocus
-                      value={nameInput}
-                      onChange={(e) => {
-                        setNameInput(e.target.value);
-                        setFormError(null);
-                      }}
-                      placeholder="Enter name..."
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50/70 focus:bg-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30 outline-none text-sm text-stone-900"
-                    />
-                  </div>
-
-                  {modal.mode === "child" &&
-                    modal.targetPersonId &&
-                    getSpouses(modal.targetPersonId, treeState.relationships)
-                      .length === 1 && (
-                      <label className="flex items-center gap-2.5 p-3 rounded-xl bg-stone-50 border border-stone-200/80 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={alsoConnectSpouse}
-                          onChange={(e) =>
-                            setAlsoConnectSpouse(e.target.checked)
-                          }
-                          className="rounded border-stone-300 text-stone-900 focus:ring-amber-400"
-                        />
-                        <span className="text-xs text-stone-700">
-                          Also connect{" "}
-                          <strong>
-                            {
-                              personMap.get(
-                                getSpouses(
-                                  modal.targetPersonId,
-                                  treeState.relationships,
-                                )[0],
-                              )?.name
-                            }
-                          </strong>{" "}
-                          as parent
-                        </span>
-                      </label>
-                    )}
-
-                  {formError && (
-                    <div className="flex items-center gap-2 text-xs text-rose-600 bg-rose-50 px-3 py-2 rounded-xl">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{formError}</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setModal({ type: "none" })}
-                      className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white cursor-pointer"
-                    >
-                      Add Person
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* CONNECT EXISTING PERSON MODAL */}
-              {modal.type === "connect_existing" && (
-                <form
-                  onSubmit={handleConnectExistingSubmit}
-                  className="space-y-4"
+        {/* SELECTED PERSON ACTION MENU (Responsive floating card / bottom sheet) */}
+        {selectedPerson && modal.type === 'none' && (
+          <aside
+            data-person-node="true"
+            className="absolute z-30 bottom-3 left-3 right-3 sm:right-auto sm:top-4 sm:bottom-auto sm:left-4 sm:w-80 bg-white/95 backdrop-blur-md rounded-3xl border border-stone-200/90 shadow-xl p-4 sm:p-5 transition-all"
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setModal({ type: 'edit_photo', targetPersonId: selectedPerson.id })}
+                  title="Change profile photo"
+                  className="relative group rounded-full cursor-pointer shrink-0"
                 >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold text-stone-900">
-                      Connect Existing Person
-                    </h3>
+                  <PersonAvatar
+                    person={selectedPerson}
+                    generation={layout.generations.get(selectedPerson.id) ?? 0}
+                    size="lg"
+                  />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white border border-stone-200 shadow-xs flex items-center justify-center text-stone-600 group-hover:text-amber-600">
+                    <Camera className="w-3 h-3" />
+                  </span>
+                </button>
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold text-stone-900 truncate">
+                    {selectedPerson.name}
+                  </h2>
+                  <p className="text-xs text-stone-500">
+                    Generation {(layout.generations.get(selectedPerson.id) ?? 0) + 1}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPersonId(null)}
+                className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                aria-label="Close menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Existing connections summary */}
+            {(selectedRelations.parents.length > 0 ||
+              selectedRelations.spouses.length > 0 ||
+              selectedRelations.children.length > 0) && (
+              <div className="mb-3.5 p-2.5 rounded-2xl bg-stone-50 border border-stone-100 space-y-1.5 max-h-32 overflow-y-auto">
+                {selectedRelations.parents.map(({ relId, person }) => (
+                  <div
+                    key={relId}
+                    className="flex items-center justify-between text-xs text-stone-600"
+                  >
                     <button
                       type="button"
-                      onClick={() => setModal({ type: "none" })}
-                      className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                      Select Person
-                    </label>
-                    <select
-                      value={connectOtherId}
-                      onChange={(e) => {
-                        setConnectOtherId(e.target.value);
-                        setFormError(null);
+                      onClick={() => {
+                        setSelectedPersonId(person.id);
+                        focusNode(person.id);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50/70 focus:bg-white focus:border-amber-400 outline-none text-sm text-stone-900"
+                      className="truncate hover:text-stone-900 text-left cursor-pointer"
                     >
-                      {treeState.people
-                        .filter((p) => p.id !== modal.targetPersonId)
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                      Relationship
-                    </label>
-                    <div className="space-y-2">
-                      {[
-                        {
-                          value: "other_is_parent" as const,
-                          label: `${personMap.get(connectOtherId)?.name || "Selected person"} is the Parent of ${personMap.get(modal.targetPersonId)?.name || ""}`,
-                        },
-                        {
-                          value: "other_is_child" as const,
-                          label: `${personMap.get(connectOtherId)?.name || "Selected person"} is the Child of ${personMap.get(modal.targetPersonId)?.name || ""}`,
-                        },
-                        {
-                          value: "spouse" as const,
-                          label: `${personMap.get(connectOtherId)?.name || "Selected person"} and ${personMap.get(modal.targetPersonId)?.name || ""} are Spouses`,
-                        },
-                      ].map((opt) => (
-                        <label
-                          key={opt.value}
-                          className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-colors ${
-                            connectDirection === opt.value
-                              ? "bg-amber-50/80 border-amber-300 text-stone-900 font-medium"
-                              : "bg-stone-50/60 border-stone-200 text-stone-700 hover:bg-stone-100/70"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="connectDirection"
-                            value={opt.value}
-                            checked={connectDirection === opt.value}
-                            onChange={() => {
-                              setConnectDirection(opt.value);
-                              setFormError(null);
-                            }}
-                            className="text-amber-600 focus:ring-amber-400"
-                          />
-                          <span>{opt.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  {formError && (
-                    <div className="flex items-center gap-2 text-xs text-rose-600 bg-rose-50 px-3 py-2 rounded-xl">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{formError}</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-end gap-2 pt-1">
+                      <span className="text-stone-400 mr-1">Parent:</span>
+                      <span className="font-medium">{person.name}</span>
+                    </button>
                     <button
                       type="button"
-                      onClick={() => setModal({ type: "none" })}
-                      className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                      onClick={() => handleRemoveRelationship(relId)}
+                      title="Remove connection"
+                      className="text-stone-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer"
                     >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white cursor-pointer"
-                    >
-                      Connect
+                      <Unlink className="w-3 h-3" />
                     </button>
                   </div>
-                </form>
-              )}
+                ))}
+                {selectedRelations.spouses.map(({ relId, person }) => (
+                  <div
+                    key={relId}
+                    className="flex items-center justify-between text-xs text-stone-600"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPersonId(person.id);
+                        focusNode(person.id);
+                      }}
+                      className="truncate hover:text-stone-900 text-left cursor-pointer"
+                    >
+                      <span className="text-rose-500 mr-1">Spouse:</span>
+                      <span className="font-medium">{person.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRelationship(relId)}
+                      title="Remove connection"
+                      className="text-stone-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer"
+                    >
+                      <Unlink className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+                {selectedRelations.children.map(({ relId, person }) => (
+                  <div
+                    key={relId}
+                    className="flex items-center justify-between text-xs text-stone-600"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPersonId(person.id);
+                        focusNode(person.id);
+                      }}
+                      className="truncate hover:text-stone-900 text-left cursor-pointer"
+                    >
+                      <span className="text-stone-400 mr-1">Child:</span>
+                      <span className="font-medium">{person.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRelationship(relId)}
+                      title="Remove connection"
+                      className="text-stone-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer"
+                    >
+                      <Unlink className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
-              {/* EDIT PHOTO MODAL */}
-              {modal.type === "edit_photo" &&
-                personMap.get(modal.targetPersonId) && (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-semibold text-stone-900">
-                        Photo for {personMap.get(modal.targetPersonId)?.name}
-                      </h3>
+            {/* 6 Core Actions */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => openAddModal('parent', selectedPerson.id)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-amber-50 border border-stone-200/80 hover:border-amber-200 text-xs font-medium text-stone-800 transition-colors cursor-pointer"
+              >
+                <ArrowUp className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Add Parent</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openAddModal('child', selectedPerson.id)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-emerald-50 border border-stone-200/80 hover:border-emerald-200 text-xs font-medium text-stone-800 transition-colors cursor-pointer"
+              >
+                <ArrowDown className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Add Child</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openAddModal('spouse', selectedPerson.id)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-rose-50 border border-stone-200/80 hover:border-rose-200 text-xs font-medium text-stone-800 transition-colors cursor-pointer"
+              >
+                <Heart className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <span>Add Spouse</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={treeState.people.length < 2}
+                onClick={() => openConnectExistingModal(selectedPerson.id)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-sky-50 border border-stone-200/80 hover:border-sky-200 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-medium text-stone-800 transition-colors cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span>Connect Existing</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openRenameModal(selectedPerson.id)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-200/80 text-xs font-medium text-stone-700 transition-colors cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                <span>Rename</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setModal({ type: 'delete_confirm', targetPersonId: selectedPerson.id })
+                }
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-stone-50 hover:bg-rose-50 border border-stone-200/80 hover:border-rose-200 text-xs font-medium text-rose-600 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Delete</span>
+              </button>
+            </div>
+          </aside>
+        )}
+      </main>
+
+      {/* TOAST NOTIFICATION */}
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-stone-900 text-white text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2 pointer-events-none">
+          <Check className="w-3.5 h-3.5 text-emerald-400" />
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {/* MODALS */}
+      {modal.type !== 'none' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/35 backdrop-blur-xs"
+          onClick={() => setModal({ type: 'none' })}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-stone-200 p-5 sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* ADD PERSON MODAL */}
+            {modal.type === 'add_person' && (
+              <form onSubmit={handleAddPersonSubmit} className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-semibold text-stone-900">
+                    {modal.mode === 'independent' && 'Add Family Member'}
+                    {modal.mode === 'parent' &&
+                      `Add Parent of ${personMap.get(modal.targetPersonId || '')?.name || ''}`}
+                    {modal.mode === 'child' &&
+                      `Add Child of ${personMap.get(modal.targetPersonId || '')?.name || ''}`}
+                    {modal.mode === 'spouse' &&
+                      `Add Spouse of ${personMap.get(modal.targetPersonId || '')?.name || ''}`}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <label className="relative group cursor-pointer shrink-0">
+                    {photoInput ? (
+                      <img
+                        src={photoInput}
+                        alt="Preview"
+                        className="w-12 h-12 rounded-full object-cover border border-amber-300 shadow-xs"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-stone-100 border border-dashed border-stone-300 group-hover:border-amber-400 flex items-center justify-center text-stone-400 group-hover:text-amber-600 transition-colors">
+                        <Camera className="w-4 h-4" />
+                      </div>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handlePhotoFileChange(e, setPhotoInput)}
+                      className="hidden"
+                    />
+                  </label>
+                  <div className="text-xs text-stone-500">
+                    <div className="font-medium text-stone-700">Profile Photo (optional)</div>
+                    {photoInput ? (
                       <button
                         type="button"
-                        onClick={() => setModal({ type: "none" })}
-                        className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                        onClick={() => setPhotoInput(null)}
+                        className="text-rose-600 hover:underline cursor-pointer"
                       >
-                        <X className="w-4 h-4" />
+                        Remove photo
                       </button>
-                    </div>
-                    <div className="flex flex-col items-center gap-3 py-2">
-                      <PersonAvatar
-                        person={personMap.get(modal.targetPersonId)!}
-                        generation={
-                          layout.generations.get(modal.targetPersonId) ?? 0
-                        }
-                        size="lg"
-                      />
-                      <div className="flex items-center gap-2">
-                        <label className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-medium cursor-pointer">
-                          <span>
-                            {personMap.get(modal.targetPersonId)?.photoUrl
-                              ? "Replace Photo"
-                              : "Upload Photo"}
-                          </span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = "";
-                              if (!file) return;
-                              try {
-                                const dataUrl = await resizeImageToDataUrl(
-                                  file,
-                                  256,
-                                );
-                                setTreeState((prev) => ({
-                                  ...prev,
-                                  people: prev.people.map((p) =>
-                                    p.id === modal.targetPersonId
-                                      ? { ...p, photoUrl: dataUrl }
-                                      : p,
-                                  ),
-                                }));
-                                setModal({ type: "none" });
-                                showToast("Photo updated.");
-                              } catch {
-                                showToast(
-                                  "Could not load that image.",
-                                  "error",
-                                );
-                              }
-                            }}
-                            className="hidden"
-                          />
-                        </label>
-                        {personMap.get(modal.targetPersonId)?.photoUrl && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTreeState((prev) => ({
-                                ...prev,
-                                people: prev.people.map((p) =>
-                                  p.id === modal.targetPersonId
-                                    ? { ...p, photoUrl: null }
-                                    : p,
-                                ),
-                              }));
-                              setModal({ type: "none" });
-                              showToast("Photo removed.");
-                            }}
-                            className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-medium cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                    ) : (
+                      <span>Tap icon to choose an image</span>
+                    )}
                   </div>
-                )}
+                </div>
 
-              {/* RENAME PERSON MODAL */}
-              {modal.type === "rename" && (
-                <form onSubmit={handleRenameSubmit} className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold text-stone-900">
-                      Rename Person
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setModal({ type: "none" })}
-                      className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                    Full Name
+                  </label>
                   <input
                     type="text"
                     autoFocus
@@ -3071,95 +2520,361 @@ export default function App() {
                       setNameInput(e.target.value);
                       setFormError(null);
                     }}
-                    placeholder="Enter new name..."
+                    placeholder="Enter name..."
                     className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50/70 focus:bg-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30 outline-none text-sm text-stone-900"
                   />
-                  {formError && (
-                    <div className="flex items-center gap-2 text-xs text-rose-600 bg-rose-50 px-3 py-2 rounded-xl">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{formError}</span>
-                    </div>
+                </div>
+
+                {modal.mode === 'child' &&
+                  modal.targetPersonId &&
+                  getSpouses(modal.targetPersonId, treeState.relationships).length === 1 && (
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-stone-50 border border-stone-200/80 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={alsoConnectSpouse}
+                        onChange={(e) => setAlsoConnectSpouse(e.target.checked)}
+                        className="rounded border-stone-300 text-stone-900 focus:ring-amber-400"
+                      />
+                      <span className="text-xs text-stone-700">
+                        Also connect{' '}
+                        <strong>
+                          {
+                            personMap.get(
+                              getSpouses(
+                                modal.targetPersonId,
+                                treeState.relationships
+                              )[0]
+                            )?.name
+                          }
+                        </strong>{' '}
+                        as parent
+                      </span>
+                    </label>
                   )}
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setModal({ type: "none" })}
-                      className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white cursor-pointer"
-                    >
-                      Save Name
-                    </button>
-                  </div>
-                </form>
-              )}
 
-              {/* DELETE CONFIRMATION MODAL */}
-              {modal.type === "delete_confirm" && (
-                <div className="space-y-4">
+                {formError && (
+                  <div className="flex items-center gap-2 text-xs text-rose-600 bg-rose-50 px-3 py-2 rounded-xl">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{formError}</span>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white cursor-pointer"
+                  >
+                    Add Person
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* CONNECT EXISTING PERSON MODAL */}
+            {modal.type === 'connect_existing' && (
+              <form onSubmit={handleConnectExistingSubmit} className="space-y-4">
+                <div className="flex items-center justify-between">
                   <h3 className="text-lg font-semibold text-stone-900">
-                    Delete {personMap.get(modal.targetPersonId)?.name}?
+                    Connect Existing Person
                   </h3>
-                  <p className="text-sm text-stone-600 leading-relaxed">
-                    This will remove{" "}
-                    <strong>{personMap.get(modal.targetPersonId)?.name}</strong>{" "}
-                    and all of their relationships from the family tree.
-                  </p>
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setModal({ type: "none" })}
-                      className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePerson(modal.targetPersonId)}
-                      className="px-4 py-2 rounded-xl text-sm font-medium bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
-                    >
-                      Delete Person
-                    </button>
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                    Select Person
+                  </label>
+                  <select
+                    value={connectOtherId}
+                    onChange={(e) => {
+                      setConnectOtherId(e.target.value);
+                      setFormError(null);
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50/70 focus:bg-white focus:border-amber-400 outline-none text-sm text-stone-900"
+                  >
+                    {treeState.people
+                      .filter((p) => p.id !== modal.targetPersonId)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                    Relationship
+                  </label>
+                  <div className="space-y-2">
+                    {[
+                      {
+                        value: 'other_is_parent' as const,
+                        label: `${personMap.get(connectOtherId)?.name || 'Selected person'} is the Parent of ${personMap.get(modal.targetPersonId)?.name || ''}`,
+                      },
+                      {
+                        value: 'other_is_child' as const,
+                        label: `${personMap.get(connectOtherId)?.name || 'Selected person'} is the Child of ${personMap.get(modal.targetPersonId)?.name || ''}`,
+                      },
+                      {
+                        value: 'spouse' as const,
+                        label: `${personMap.get(connectOtherId)?.name || 'Selected person'} and ${personMap.get(modal.targetPersonId)?.name || ''} are Spouses`,
+                      },
+                    ].map((opt) => (
+                      <label
+                        key={opt.value}
+                        className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-colors ${
+                          connectDirection === opt.value
+                            ? 'bg-amber-50/80 border-amber-300 text-stone-900 font-medium'
+                            : 'bg-stone-50/60 border-stone-200 text-stone-700 hover:bg-stone-100/70'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="connectDirection"
+                          value={opt.value}
+                          checked={connectDirection === opt.value}
+                          onChange={() => {
+                            setConnectDirection(opt.value);
+                            setFormError(null);
+                          }}
+                          className="text-amber-600 focus:ring-amber-400"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
-              )}
 
-              {/* RESET TREE CONFIRMATION MODAL */}
-              {modal.type === "reset_confirm" && (
-                <div className="space-y-4">
+                {formError && (
+                  <div className="flex items-center gap-2 text-xs text-rose-600 bg-rose-50 px-3 py-2 rounded-xl">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{formError}</span>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white cursor-pointer"
+                  >
+                    Connect
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* EDIT PHOTO MODAL */}
+            {modal.type === 'edit_photo' && personMap.get(modal.targetPersonId) && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
                   <h3 className="text-lg font-semibold text-stone-900">
-                    Clear Entire Family Tree?
+                    Photo for {personMap.get(modal.targetPersonId)?.name}
                   </h3>
-                  <p className="text-sm text-stone-600 leading-relaxed">
-                    This will permanently remove all {treeState.people.length}{" "}
-                    people and {treeState.relationships.length} relationships
-                    saved in this browser.
-                  </p>
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setModal({ type: "none" })}
-                      className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleResetTree}
-                      className="px-4 py-2 rounded-xl text-sm font-medium bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
-                    >
-                      Clear Tree
-                    </button>
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex flex-col items-center gap-3 py-2">
+                  <PersonAvatar
+                    person={personMap.get(modal.targetPersonId)!}
+                    generation={layout.generations.get(modal.targetPersonId) ?? 0}
+                    size="lg"
+                  />
+                  <div className="flex items-center gap-2">
+                    <label className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-medium cursor-pointer">
+                      <span>
+                        {personMap.get(modal.targetPersonId)?.photoUrl
+                          ? 'Replace Photo'
+                          : 'Upload Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const dataUrl = await resizeImageToDataUrl(file, 256);
+                            setTreeState((prev) => ({
+                              ...prev,
+                              people: prev.people.map((p) =>
+                                p.id === modal.targetPersonId
+                                  ? { ...p, photoUrl: dataUrl }
+                                  : p
+                              ),
+                            }));
+                            setModal({ type: 'none' });
+                            showToast('Photo updated.');
+                          } catch {
+                            showToast('Could not load that image.', 'error');
+                          }
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    {personMap.get(modal.targetPersonId)?.photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTreeState((prev) => ({
+                            ...prev,
+                            people: prev.people.map((p) =>
+                              p.id === modal.targetPersonId
+                                ? { ...p, photoUrl: null }
+                                : p
+                            ),
+                          }));
+                          setModal({ type: 'none' });
+                          showToast('Photo removed.');
+                        }}
+                        className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-medium cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
+
+            {/* RENAME PERSON MODAL */}
+            {modal.type === 'rename' && (
+              <form onSubmit={handleRenameSubmit} className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-semibold text-stone-900">
+                    Rename Person
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  autoFocus
+                  value={nameInput}
+                  onChange={(e) => {
+                    setNameInput(e.target.value);
+                    setFormError(null);
+                  }}
+                  placeholder="Enter new name..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50/70 focus:bg-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30 outline-none text-sm text-stone-900"
+                />
+                {formError && (
+                  <div className="flex items-center gap-2 text-xs text-rose-600 bg-rose-50 px-3 py-2 rounded-xl">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{formError}</span>
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white cursor-pointer"
+                  >
+                    Save Name
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* DELETE CONFIRMATION MODAL */}
+            {modal.type === 'delete_confirm' && (
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold text-stone-900">
+                  Delete {personMap.get(modal.targetPersonId)?.name}?
+                </h3>
+                <p className="text-sm text-stone-600 leading-relaxed">
+                  This will remove{' '}
+                  <strong>{personMap.get(modal.targetPersonId)?.name}</strong> and
+                  all of their relationships from the family tree.
+                </p>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePerson(modal.targetPersonId)}
+                    className="px-4 py-2 rounded-xl text-sm font-medium bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                  >
+                    Delete Person
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* RESET TREE CONFIRMATION MODAL */}
+            {modal.type === 'reset_confirm' && (
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold text-stone-900">
+                  Clear Entire Family Tree?
+                </h3>
+                <p className="text-sm text-stone-600 leading-relaxed">
+                  This will permanently remove all {treeState.people.length} people
+                  and {treeState.relationships.length} relationships saved in this
+                  browser.
+                </p>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setModal({ type: 'none' })}
+                    className="px-4 py-2 rounded-xl text-sm font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetTree}
+                    className="px-4 py-2 rounded-xl text-sm font-medium bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                  >
+                    Clear Tree
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-        )}
+        </div>
+      )}
       </div>
     </>
   );

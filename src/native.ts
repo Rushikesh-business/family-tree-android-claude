@@ -4,21 +4,6 @@ import { Share } from '@capacitor/share';
 
 export const isNative = Capacitor.isNativePlatform();
 
-/** Saves a text file to the shared Documents directory where the OS permits it. */
-export async function saveFileToDocuments(name: string, data: string): Promise<boolean> {
-  try {
-    await Filesystem.writeFile({
-      path: name,
-      data,
-      directory: Directory.Documents,
-      encoding: Encoding.UTF8,
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Writes a file to the app cache and opens the Android share sheet. */
 export async function shareFile(name: string, data: string, isText = false): Promise<boolean> {
   try {
@@ -32,5 +17,20 @@ export async function shareFile(name: string, data: string, isText = false): Pro
     return true;
   } catch {
     return false; // cancelled or failed
+  }
+}
+
+/** Saves a text file in the phone's public Documents folder. Returns false on failure. */
+export async function saveToDocuments(name: string, text: string): Promise<boolean> {
+  try {
+    await Filesystem.writeFile({
+      path: name,
+      data: text,
+      directory: Directory.Documents,
+      encoding: Encoding.UTF8,
+    });
+    return true;
+  } catch {
+    return false;
   }
 }

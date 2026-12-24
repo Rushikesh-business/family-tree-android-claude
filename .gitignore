@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Environment variables / secrets
+.env
+.env.local
+.env.development
+.env.production
+
+# Build files
+dist/
+build/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Temporary files
+tmp/
+temp/
+
+# Coverage
+coverage/
+
+# Android / React Native
+android/.gradle/
+android/app/build/
+android/local.properties
+ios/Pods/
+ios/build/
+
+# Ignore package manager cache
+.npm/

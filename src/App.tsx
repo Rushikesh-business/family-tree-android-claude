@@ -206,13 +206,24 @@ function validateNewRelationship(
   toId: string,
   relationships: Relationship[]
 ): string | null {
+
   if (fromId === toId) {
     return type === 'spouse'
       ? 'A person cannot be their own spouse.'
       : 'A person cannot be their own parent.';
   }
 
+  const shareParent = getParents(fromId, relationships).some((p) =>
+  getParents(toId, relationships).includes(p)
+);
+
   if (type === 'spouse') {
+
+    if (isAncestor(fromId, toId, relationships) || isAncestor(toId, fromId, relationships)) {
+  return 'A person cannot be the spouse of their own parent, child or other direct ancestor.';
+}
+if (shareParent) return 'Siblings cannot be connected as spouses.';
+
     const duplicate = relationships.some(
       (r) =>
         r.type === 'spouse' &&
@@ -232,6 +243,14 @@ function validateNewRelationship(
   if (duplicate) {
     return 'This parent-child relationship already exists.';
   }
+
+  if (getSpouses(fromId, relationships).includes(toId)) {
+  return 'Spouses cannot also be parent and child.';
+}
+if (shareParent) return 'Siblings cannot also be parent and child.';
+if (getParents(toId, relationships).length >= 2) {
+  return 'This person already has two parents.';
+}
 
   // Prevent circular parent-child relationship:
   // If toId is already an ancestor of fromId, adding fromId -> toId creates a cycle.
@@ -869,7 +888,7 @@ export default function App({ initialState, treeName, onSave, onImport, onOpenTr
   const [alsoConnectSpouse, setAlsoConnectSpouse] = useState(true);
   const [connectOtherId, setConnectOtherId] = useState('');
   const [connectDirection, setConnectDirection] = useState<
-    'other_is_parent' | 'other_is_child' | 'spouse'
+    'other_is_parent' | 'other_is_child' | 'spouse' | 'sibling'
   >('other_is_parent');
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -1463,6 +1482,35 @@ export default function App({ initialState, treeName, onSave, onImport, onOpenTr
     }
 
     const targetId = modal.targetPersonId;
+
+    if (connectDirection === 'sibling') {
+  const rels = treeState.relationships;
+  const parents = Array.from(new Set([...getParents(targetId, rels), ...getParents(connectOtherId, rels)]));
+  if (parents.length === 0) return setFormError('Add a parent to one of them first.');
+  if (parents.length > 2) return setFormError('They have different parents, so they cannot be joined as siblings.');
+  if (
+    getSpouses(targetId, rels).includes(connectOtherId) ||
+    isAncestor(targetId, connectOtherId, rels) ||
+    isAncestor(connectOtherId, targetId, rels)
+  ) {
+    return setFormError('Spouses or direct ancestors cannot be siblings.');
+  }
+  const added: Relationship[] = [];
+  for (const childId of [targetId, connectOtherId]) {
+    for (const parentId of parents) {
+      if (getParents(childId, rels).includes(parentId)) continue;
+      const problem = validateNewRelationship('parent', parentId, childId, [...rels, ...added]);
+      if (problem) return setFormError(problem);
+      added.push({ id: generateId('rel'), type: 'parent', fromId: parentId, toId: childId, createdAt: Date.now() });
+    }
+  }
+  if (added.length === 0) return setFormError('These two are already siblings.');
+  setTreeState((prev) => ({ ...prev, relationships: [...prev.relationships, ...added] }));
+  setModal({ type: 'none' });
+  showToast('Siblings connected.');
+  return;
+}
+
     let relType: RelationshipType = 'parent';
     let fromId = connectOtherId;
     let toId = targetId;
@@ -2681,6 +2729,10 @@ export default function App({ initialState, treeName, onSave, onImport, onOpenTr
                         value: 'other_is_child' as const,
                         label: `${personMap.get(connectOtherId)?.name || 'Selected person'} is the Child of ${personMap.get(modal.targetPersonId)?.name || ''}`,
                       },
+                      {
+  value: 'sibling' as const,
+  label: `${personMap.get(connectOtherId)?.name || 'Selected person'} and ${personMap.get(modal.targetPersonId)?.name || ''} are Siblings`,
+},
                       {
                         value: 'spouse' as const,
                         label: `${personMap.get(connectOtherId)?.name || 'Selected person'} and ${personMap.get(modal.targetPersonId)?.name || ''} are Spouses`,

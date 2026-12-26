@@ -1,4 +1,4 @@
-package com.familytree.app;
+package com.rushikesh.ourroots;
 
 import com.getcapacitor.BridgeActivity;
 

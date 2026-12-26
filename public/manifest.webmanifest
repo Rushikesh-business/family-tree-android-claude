@@ -1,6 +1,6 @@
 {
-  "name": "Family Tree Builder",
-  "short_name": "Family Tree",
+  "name": "Parampara - ourRoots",
+  "short_name": "Parampara",
   "description": "Offline-first interactive family tree builder with PDF & image export.",
   "start_url": "/",
   "display": "standalone",

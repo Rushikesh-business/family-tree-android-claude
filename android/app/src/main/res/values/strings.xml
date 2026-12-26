@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Family Tree Builder</string>
-    <string name="title_activity_main">Family Tree Builder</string>
-    <string name="package_name">com.familytree.app</string>
-    <string name="custom_url_scheme">com.familytree.app</string>
+    <string name="app_name">Parampara - ourRoots</string>
+    <string name="title_activity_main">Parampara - ourRoots</string>
+    <string name="package_name">com.rushikesh.ourroots</string>
+    <string name="custom_url_scheme">com.rushikesh.ourroots</string>
 </resources>

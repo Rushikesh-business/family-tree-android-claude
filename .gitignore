@@ -39,3 +39,7 @@ ios/build/
 
 # Ignore package manager cache
 .npm/
+
+# Signing keys
+*.jks
+*.keystore

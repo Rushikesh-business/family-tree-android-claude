@@ -859,6 +859,7 @@ export default function App({ initialState, treeName, onSave, onImport, onOpenTr
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [shareMenuLeft, setShareMenuLeft] = useState(0);
   const [printImageUrl, setPrintImageUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1921,7 +1922,14 @@ export default function App({ initialState, treeName, onSave, onImport, onOpenTr
       <div className="relative">
         <button
           type="button"
-          onClick={() => setShareMenuOpen((o) => !o)}
+          onClick={(e) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  const width = 224; // same as w-56
+  // Line up with the button's right edge, but keep 12px from both screen edges
+  const x = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
+  setShareMenuLeft(x - rect.left);
+  setShareMenuOpen((o) => !o);
+}}
           title="Export or Share"
           aria-label="Export or Share"
           aria-expanded={shareMenuOpen}
@@ -1933,7 +1941,7 @@ export default function App({ initialState, treeName, onSave, onImport, onOpenTr
         </button>
 
         {shareMenuOpen && (
-          <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-stone-200 py-1.5 z-50">
+          <div className="absolute mt-2 w-56 bg-white rounded-xl shadow-xl border border-stone-200 py-1.5 z-50" style={{ left: shareMenuLeft }}>
 
             <button
               type="button"
